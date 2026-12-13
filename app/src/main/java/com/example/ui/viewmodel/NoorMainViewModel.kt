@@ -11,9 +11,6 @@ import com.example.data.local.NoorLocalDao
 import com.example.data.local.QuranStaticCatalog
 import com.example.data.model.AdhkarLog
 import com.example.data.model.AyahItem
-import com.example.data.model.DownloadedSurahAudio
-import com.example.data.model.KhatmahPlan
-import com.example.data.model.PrayerTimings
 import com.example.data.model.QuranBookmark
 import com.example.data.model.RecitationSession
 import com.example.data.model.ReciterInfo
@@ -24,20 +21,12 @@ import com.example.util.LocationAndQiblaManager
 import com.example.util.PrayerNotificationHelper
 import com.example.util.QuranAudioAndSpeechManager
 import com.example.util.UserGeoLocation
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 enum class MushafDisplayMode {
     AYAH_BY_AYAH,
-    PAGE_BY_PAGE
+    PAGE_VIEW
 }
 
 enum class TafsirSource {
@@ -45,18 +34,13 @@ enum class TafsirSource {
     JALALAYN
 }
 
-sealed interface FirestoreListState<out T> {
-    data object Loading : FirestoreListState<Nothing>
-    data class Success<T>(val items: List<T>) : FirestoreListState<T>
-    data class Error(val message: String) : FirestoreListState<Nothing>
-}
-
 class NoorMainViewModel(
-    private val localDao: NoorLocalDao,
-    private val cloudRepository: NoorFirestoreRepository,
-    private val quranService: QuranAndPrayerService,
-    private val audioSpeechManager: QuranAudioAndSpeechManager,
-    private val locationManager: LocationAndQiblaManager
+    private val firestoreRepo: NoorFirestoreRepository,
+    val quranService: QuranAndPrayerService,
+    val audioSpeechManager: QuranAudioAndSpeechManager,
+    val locationManager: LocationAndQiblaManager,
+    private val localDao: NoorLocalDao?,
+    private val appContext: Context
 ) : ViewModel() {
 
     // --- MUSHAF & TAFSIR STATE ---
@@ -78,8 +62,15 @@ class NoorMainViewModel(
     private val _currentPageIndex = MutableStateFlow(0)
     val currentPageIndex: StateFlow<Int> = _currentPageIndex.asStateFlow()
 
-    // --- RECITER & AUDIO PLAYBACK STATE ---
-    private val _selectedReciter = MutableStateFlow(QuranStaticCatalog.worldReciters.first())
+    // --- MUSHAF FONT SIZE SLIDER STATE ---
+    private val _mushafFontSize = MutableStateFlow(27f) // Default 27.sp
+    val mushafFontSize: StateFlow<Float> = _mushafFontSize.asStateFlow()
+
+    fun setMushafFontSize(size: Float) {
+        _mushafFontSize.value = size.coerceIn(18f, 44f)
+    }
+
+    private val _selectedReciter = MutableStateFlow(QuranStaticCatalog.reciters.first())
     val selectedReciter: StateFlow<ReciterInfo> = _selectedReciter.asStateFlow()
 
     private val _playingAyahNumber = MutableStateFlow<Int?>(null)
@@ -88,15 +79,8 @@ class NoorMainViewModel(
     private val _isPlayingFullSurah = MutableStateFlow(false)
     val isPlayingFullSurah: StateFlow<Boolean> = _isPlayingFullSurah.asStateFlow()
 
-    private val _shadowingModeEnabled = MutableStateFlow(false)
-    val shadowingModeEnabled: StateFlow<Boolean> = _shadowingModeEnabled.asStateFlow()
-
-    private val _awaitingUserShadowRepeat = MutableStateFlow(false)
-    val awaitingUserShadowRepeat: StateFlow<Boolean> = _awaitingUserShadowRepeat.asStateFlow()
-
-    // --- OFFLINE DOWNLOADS STATE ---
-    private val _downloadedSurahs = MutableStateFlow<List<DownloadedSurahAudio>>(emptyList())
-    val downloadedSurahs: StateFlow<List<DownloadedSurahAudio>> = _downloadedSurahs.asStateFlow()
+    private val _downloadedSurahs = MutableStateFlow<List<Int>>(emptyList())
+    val downloadedSurahs: StateFlow<List<Int>> = _downloadedSurahs.asStateFlow()
 
     private val _downloadProgressMap = MutableStateFlow<Map<String, Int>>(emptyMap())
     val downloadProgressMap: StateFlow<Map<String, Int>> = _downloadProgressMap.asStateFlow()
@@ -108,8 +92,8 @@ class NoorMainViewModel(
     private val _isListeningMic = MutableStateFlow(false)
     val isListeningMic: StateFlow<Boolean> = _isListeningMic.asStateFlow()
 
-    private val _liveSpokenTranscript = MutableStateFlow("")
-    val liveSpokenTranscript: StateFlow<String> = _liveSpokenTranscript.asStateFlow()
+    private val _speechRecognitionText = MutableStateFlow("")
+    val speechRecognitionText: StateFlow<String> = _speechRecognitionText.asStateFlow()
 
     private val _lastRecitationAccuracy = MutableStateFlow<Int?>(null)
     val lastRecitationAccuracy: StateFlow<Int?> = _lastRecitationAccuracy.asStateFlow()
@@ -121,120 +105,80 @@ class NoorMainViewModel(
     private val _userGeoLocation = MutableStateFlow(locationManager.getSavedLocation())
     val userGeoLocation: StateFlow<UserGeoLocation?> = _userGeoLocation.asStateFlow()
 
-    private val _isUpdatingLocation = MutableStateFlow(false)
-    val isUpdatingLocation: StateFlow<Boolean> = _isUpdatingLocation.asStateFlow()
+    private val _hasRequestedLocationBefore = MutableStateFlow(locationManager.hasRequestedLocationBefore())
+    val hasRequestedLocationBefore: StateFlow<Boolean> = _hasRequestedLocationBefore.asStateFlow()
 
-    val compassHeadingDegrees: StateFlow<Float> = locationManager.observeCompassHeadingDegrees()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0f)
+    private val _compassHeading = MutableStateFlow(0f)
+    val compassHeading: StateFlow<Float> = _compassHeading.asStateFlow()
 
-    private val _selectedCityPair = MutableStateFlow(QuranStaticCatalog.supportedCities.first())
-    val selectedCityPair: StateFlow<Pair<String, String>> = _selectedCityPair.asStateFlow()
-
-    private val _prayerTimings = MutableStateFlow(QuranStaticCatalog.defaultPrayerTimings())
+    private val _prayerTimings = MutableStateFlow(QuranStaticCatalog.defaultPrayerTimings)
     val prayerTimings: StateFlow<PrayerTimings> = _prayerTimings.asStateFlow()
 
-    private val _prayerNotificationsEnabled = MutableStateFlow(true)
-    val prayerNotificationsEnabled: StateFlow<Boolean> = _prayerNotificationsEnabled.asStateFlow()
+    private val _currentActivePrayer = MutableStateFlow<String?>(null)
+    val currentActivePrayer: StateFlow<String?> = _currentActivePrayer.asStateFlow()
 
-    private val _adhkarNotificationsEnabled = MutableStateFlow(true)
-    val adhkarNotificationsEnabled: StateFlow<Boolean> = _adhkarNotificationsEnabled.asStateFlow()
+    // --- FIRESTORE SYNC & OFFLINE ROOM LISTS ---
+    val bookmarks: StateFlow<FirestoreListState<QuranBookmark>> =
+        if (localDao != null) {
+            localDao.observeBookmarks()
+                .map { list -> FirestoreListState.Success(list.map { it.toDomain() }) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FirestoreListState.Success(emptyList()))
+        } else {
+            firestoreRepo.observeBookmarks()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FirestoreListState.Loading)
+        }
 
-    // --- LOCAL-FIRST REACTIVE STREAMS (Works immediately without login) ---
-    val khatmahPlansState: StateFlow<FirestoreListState<KhatmahPlan>> =
-        localDao.observeKhatmahPlans()
-            .map<List<LocalKhatmahEntity>, FirestoreListState<KhatmahPlan>> { list ->
-                FirestoreListState.Success(list.map { it.toDomain() })
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = FirestoreListState.Loading
-            )
+    val khatmahPlans: StateFlow<FirestoreListState<KhatmahPlan>> =
+        if (localDao != null) {
+            localDao.observeKhatmahPlans()
+                .map { list -> FirestoreListState.Success(list.map { it.toDomain() }) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FirestoreListState.Success(emptyList()))
+        } else {
+            firestoreRepo.observeKhatmahPlans()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FirestoreListState.Loading)
+        }
 
-    val bookmarksState: StateFlow<FirestoreListState<QuranBookmark>> =
-        localDao.observeBookmarks()
-            .map<List<LocalBookmarkEntity>, FirestoreListState<QuranBookmark>> { list ->
-                FirestoreListState.Success(list.map { it.toDomain() })
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = FirestoreListState.Loading
-            )
+    val recitationSessions: StateFlow<FirestoreListState<RecitationSession>> =
+        if (localDao != null) {
+            localDao.observeRecitationSessions()
+                .map { list -> FirestoreListState.Success(list.map { it.toDomain() }) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FirestoreListState.Success(emptyList()))
+        } else {
+            firestoreRepo.observeRecitationSessions()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FirestoreListState.Loading)
+        }
 
-    val recitationSessionsState: StateFlow<FirestoreListState<RecitationSession>> =
-        localDao.observeRecitationSessions()
-            .map<List<LocalRecitationEntity>, FirestoreListState<RecitationSession>> { list ->
-                FirestoreListState.Success(list.map { it.toDomain() })
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = FirestoreListState.Loading
-            )
+    val adhkarLogs: StateFlow<FirestoreListState<AdhkarLog>> =
+        if (localDao != null) {
+            localDao.observeAdhkarLogs()
+                .map { list -> FirestoreListState.Success(list.map { it.toDomain() }) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FirestoreListState.Success(emptyList()))
+        } else {
+            firestoreRepo.observeAdhkarLogs()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FirestoreListState.Loading)
+        }
 
-    val adhkarLogsState: StateFlow<FirestoreListState<AdhkarLog>> =
-        localDao.observeAdhkarLogs()
-            .map<List<LocalAdhkarLogEntity>, FirestoreListState<AdhkarLog>> { list ->
-                FirestoreListState.Success(list.map { it.toDomain() })
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = FirestoreListState.Loading
-            )
+    // --- SHADOWING / RECITATION TRAINING STATE ---
+    private val _shadowingModeEnabled = MutableStateFlow(false)
+    val shadowingModeEnabled: StateFlow<Boolean> = _shadowingModeEnabled.asStateFlow()
+
+    private val _awaitingUserShadowRepeat = MutableStateFlow(false)
+    val awaitingUserShadowRepeat: StateFlow<Boolean> = _awaitingUserShadowRepeat.asStateFlow()
 
     init {
-        selectSurah(QuranStaticCatalog.allSurahs.first())
         refreshDownloadedSurahs()
-        val savedLoc = _userGeoLocation.value
-        if (savedLoc != null) {
-            refreshPrayerTimingsFromGps(savedLoc)
-        } else {
-            refreshPrayerTimings()
-        }
-    }
-
-    fun hasRequestedLocationBefore(): Boolean = locationManager.hasRequestedLocationBefore()
-
-    fun markLocationPromptShown() {
-        locationManager.markLocationRequested()
-    }
-
-    fun updateDeviceLocationFromGps() {
-        if (_isUpdatingLocation.value) return
+        refreshPrayerTimesAndQibla()
         viewModelScope.launch {
-            _isUpdatingLocation.value = true
-            locationManager.fetchCurrentDeviceLocation()
-                .onSuccess { geoLoc ->
-                    _userGeoLocation.value = geoLoc
-                    val timings = quranService.fetchPrayerTimingsByCoordinates(
-                        latitude = geoLoc.latitude,
-                        longitude = geoLoc.longitude,
-                        areaLabelArabic = geoLoc.areaNameArabic
-                    )
-                    _prayerTimings.value = timings
-                    _statusBannerMessage.value = "تم تحديث موقعك (${geoLoc.areaNameArabic}) ومواقيت الصلاة واتجاه القبلة (${geoLoc.qiblaBearingDegrees.toInt()}°)"
-                }
-                .onFailure {
-                    _statusBannerMessage.value = "تعذر تحديد الموقع تلقائياً — يمكنك المحاولة مرة أخرى أو اختيار مدينتك"
-                }
-            _isUpdatingLocation.value = false
+            locationManager.observeCompassHeadingDegrees().collect { deg ->
+                _compassHeading.value = deg
+            }
         }
     }
 
-    private fun refreshPrayerTimingsFromGps(geoLoc: UserGeoLocation) {
+    fun refreshDownloadedSurahs() {
         viewModelScope.launch {
-            _prayerTimings.value = quranService.fetchPrayerTimingsByCoordinates(
-                latitude = geoLoc.latitude,
-                longitude = geoLoc.longitude,
-                areaLabelArabic = geoLoc.areaNameArabic
-            )
+            _downloadedSurahs.value = quranService.getDownloadedSurahs()
         }
-    }
-
-    fun clearBannerMessage() {
-        _statusBannerMessage.value = null
     }
 
     fun selectSurah(surah: SurahMeta) {
@@ -276,34 +220,30 @@ class NoorMainViewModel(
     fun toggleShadowingMode() {
         _shadowingModeEnabled.value = !_shadowingModeEnabled.value
         _awaitingUserShadowRepeat.value = false
-        val stateText = if (_shadowingModeEnabled.value) "مفعّل: سيتوقف الصوت بعد كل آية لتردد خلف الشيخ" else "متوقف"
-        _statusBannerMessage.value = "وضع الترديد خلف الشيخ: $stateText"
+        val stateText = if (_shadowingModeEnabled.value) "مفعل (تكرار التلاوة)" else "متوقف"
+        _statusBannerMessage.value = "وضع الترديد والتتبع: $stateText"
     }
 
     fun toggleHideWordsForMemorization() {
         _hideWordsForMemorization.value = !_hideWordsForMemorization.value
     }
 
-    fun playAyah(ayah: AyahItem) {
+    fun clearBannerMessage() {
+        _statusBannerMessage.value = null
+    }
+
+    fun playAyah(ayahNumber: Int) {
+        stopAudioPlayback()
+        _playingAyahNumber.value = ayahNumber
         _isPlayingFullSurah.value = false
-        _awaitingUserShadowRepeat.value = false
-        _playingAyahNumber.value = ayah.numberInSurah
+        val reciter = _selectedReciter.value
         audioSpeechManager.playAyahAudio(
-            reciter = _selectedReciter.value,
-            ayah = ayah,
-            onPrepared = {},
+            reciterIdentifier = reciter.identifier,
+            ayahNumber = ayahNumber,
             onCompletion = {
+                _playingAyahNumber.value = null
                 if (_shadowingModeEnabled.value) {
                     _awaitingUserShadowRepeat.value = true
-                    _statusBannerMessage.value = "دورك الآن! ردد الآية (${ayah.numberInSurah}) ثم اضغط متابعة أو تحدث بالميكروفون"
-                } else {
-                    val list = _ayahs.value
-                    val nextIndex = list.indexOfFirst { it.numberInSurah == ayah.numberInSurah } + 1
-                    if (nextIndex in list.indices) {
-                        playAyah(list[nextIndex])
-                    } else {
-                        _playingAyahNumber.value = null
-                    }
                 }
             },
             onError = { err ->
@@ -317,36 +257,42 @@ class NoorMainViewModel(
         val currentNum = _playingAyahNumber.value ?: return
         _awaitingUserShadowRepeat.value = false
         val list = _ayahs.value
-        val nextIndex = list.indexOfFirst { it.numberInSurah == currentNum } + 1
-        if (nextIndex in list.indices) {
-            playAyah(list[nextIndex])
+        val nextIndex = list.indexOfFirst { it.number == currentNum } + 1
+        if (nextIndex < list.size) {
+            playAyah(list[nextIndex].number)
         } else {
-            _playingAyahNumber.value = null
-            _statusBannerMessage.value = "ما شاء الله! أتممت ترديد السورة كاملة خلف الشيخ ${_selectedReciter.value.nameArabic}"
+            _statusBannerMessage.value = "أتممت سورة ${selectedSurah.value.nameArabic} في وضع الترديد بنجاح!"
         }
     }
 
-    fun playFullSurah(surahNumber: Int = _selectedSurah.value.number) {
-        val reciter = _selectedReciter.value
-        val localFile = quranService.getLocalSurahFile(reciter.id, surahNumber)
-        _playingAyahNumber.value = null
-        _isPlayingFullSurah.value = true
-        audioSpeechManager.playSurahAudio(
-            reciter = reciter,
-            surahNumber = surahNumber,
-            localFile = if (localFile.exists()) localFile else null,
-            onPrepared = {
-                val modeStr = if (localFile.exists() && localFile.length() > 10_000L) "بدون إنترنت (محمّلة)" else "بث مباشر"
-                _statusBannerMessage.value = "تشغيل سورة ${_selectedSurah.value.nameArabic} بصوت ${reciter.nameArabic} ($modeStr)"
-            },
-            onCompletion = {
-                _isPlayingFullSurah.value = false
-            },
-            onError = { err ->
-                _isPlayingFullSurah.value = false
-                _statusBannerMessage.value = err
-            }
-        )
+    fun toggleFullSurahAudio() {
+        if (_isPlayingFullSurah.value) {
+            stopAudioPlayback()
+        } else {
+            val surah = _selectedSurah.value
+            val reciter = _selectedReciter.value
+            _isPlayingFullSurah.value = true
+            _playingAyahNumber.value = null
+            audioSpeechManager.playSurahAudio(
+                context = appContext,
+                quranService = quranService,
+                reciterIdentifier = reciter.identifier,
+                surahNumber = surah.number,
+                surahEnglishName = surah.englishName,
+                onDownloadProgress = { p ->
+                    _downloadProgressMap.value = _downloadProgressMap.value + (surah.number.toString() to p)
+                },
+                onCompletion = {
+                    _isPlayingFullSurah.value = false
+                    _playingAyahNumber.value = null
+                },
+                onError = { err ->
+                    _isPlayingFullSurah.value = false
+                    _playingAyahNumber.value = null
+                    _statusBannerMessage.value = err
+                }
+            )
+        }
     }
 
     fun stopAudioPlayback() {
@@ -356,57 +302,17 @@ class NoorMainViewModel(
         _awaitingUserShadowRepeat.value = false
     }
 
-    // --- OFFLINE DOWNLOADS ---
-    fun refreshDownloadedSurahs() {
-        _downloadedSurahs.value = quranService.getDownloadedSurahs()
-    }
-
-    fun downloadSurahForOffline(reciter: ReciterInfo, surah: SurahMeta) {
-        val key = "${reciter.id}_${surah.number}"
-        if (_downloadProgressMap.value.containsKey(key)) return
-        viewModelScope.launch {
-            _downloadProgressMap.value = _downloadProgressMap.value + (key to 1)
-            val result = quranService.downloadSurahAudio(reciter, surah.number) { pct ->
-                _downloadProgressMap.value = _downloadProgressMap.value + (key to pct)
-            }
-            _downloadProgressMap.value = _downloadProgressMap.value - key
-            result.onSuccess {
-                refreshDownloadedSurahs()
-                _statusBannerMessage.value = "تم تنزيل سورة ${surah.nameArabic} بصوت ${reciter.nameArabic} للاستماع بدون إنترنت"
-            }.onFailure { e ->
-                _statusBannerMessage.value = e.localizedMessage ?: "تعذر تنزيل السورة"
-            }
-        }
-    }
-
-    fun deleteOfflineSurah(reciterId: String, surahNumber: Int) {
-        if (quranService.deleteDownloadedSurah(reciterId, surahNumber)) {
-            refreshDownloadedSurahs()
-            _statusBannerMessage.value = "تم حذف الملف الصوتي المحمّل"
-        }
-    }
-
-    // --- VOICE RECITATION & TARTEEL TRACKING ---
-    fun startLiveVoiceRecitation(targetAyah: AyahItem) {
+    fun startListeningForRecitation(expectedAyahText: String) {
         _isListeningMic.value = true
-        _liveSpokenTranscript.value = "جارٍ الاستماع لتلاوتك..."
+        _speechRecognitionText.value = ""
         audioSpeechManager.startArabicSpeechRecognition(
-            onPartialTranscript = { partial ->
-                _liveSpokenTranscript.value = partial
-                val acc = QuranAudioAndSpeechManager.calculateRecitationAccuracy(targetAyah.textUthmani, partial)
+            context = appContext,
+            onResult = { spokenText ->
+                _speechRecognitionText.value = spokenText
+                val acc = QuranAudioAndSpeechManager.calculateRecitationAccuracy(expectedAyahText, spokenText)
                 _lastRecitationAccuracy.value = acc
-            },
-            onFinalTranscript = { finalStr ->
                 _isListeningMic.value = false
-                _liveSpokenTranscript.value = finalStr
-                val acc = QuranAudioAndSpeechManager.calculateRecitationAccuracy(targetAyah.textUthmani, finalStr)
-                _lastRecitationAccuracy.value = acc
-                logVoiceSession(
-                    fromAyah = targetAyah.numberInSurah,
-                    toAyah = targetAyah.numberInSurah,
-                    accuracyScore = acc,
-                    mode = if (_shadowingModeEnabled.value) "ترديد خلف الشيخ" else "تسميع صوتي مباشر"
-                )
+                saveRecitationSessionRecord(expectedAyahText, spokenText, acc)
             },
             onError = { err ->
                 _isListeningMic.value = false
@@ -415,218 +321,111 @@ class NoorMainViewModel(
         )
     }
 
-    fun stopLiveVoiceRecitation() {
+    private fun saveRecitationSessionRecord(expected: String, spoken: String, accuracy: Int) {
+        viewModelScope.launch {
+            val session = RecitationSession(
+                id = java.util.UUID.randomUUID().toString(),
+                surahNumber = selectedSurah.value.number,
+                surahName = selectedSurah.value.nameArabic,
+                accuracyPercentage = accuracy,
+                spokenText = spoken,
+                timestamp = System.currentTimeMillis()
+            )
+            if (localDao != null) {
+                localDao.insertRecitation(LocalRecitationEntity.fromDomain(session))
+            } else {
+                firestoreRepo.saveRecitationSession(session)
+            }
+        }
+    }
+
+    fun stopListeningForRecitation() {
         audioSpeechManager.stopSpeechRecognition()
         _isListeningMic.value = false
     }
 
-    fun evaluateManualOrSimulatedRecitation(targetAyah: AyahItem, spokenText: String) {
-        val textToEvaluate = spokenText.ifBlank { targetAyah.textUthmani }
-        _liveSpokenTranscript.value = textToEvaluate
-        val accuracy = QuranAudioAndSpeechManager.calculateRecitationAccuracy(targetAyah.textUthmani, textToEvaluate)
-        _lastRecitationAccuracy.value = accuracy
-        logVoiceSession(
-            fromAyah = targetAyah.numberInSurah,
-            toAyah = targetAyah.numberInSurah,
-            accuracyScore = accuracy,
-            mode = if (_shadowingModeEnabled.value) "ترديد خلف الشيخ" else "تسميع وترتيل"
-        )
-    }
-
-    fun logVoiceSession(fromAyah: Int, toAyah: Int, accuracyScore: Int, mode: String) {
-        val surah = _selectedSurah.value
-        val reciter = _selectedReciter.value
-        viewModelScope.launch {
-            localDao.insertRecitationSession(
-                LocalRecitationEntity(
-                    id = UUID.randomUUID().toString(),
-                    surahNumber = surah.number.toLong(),
-                    surahName = surah.nameArabic,
-                    fromAyah = fromAyah.toLong(),
-                    toAyah = toAyah.toLong(),
-                    accuracyScore = accuracyScore.toLong(),
-                    mode = mode,
-                    reciterName = reciter.nameArabic
-                )
-            )
-            if (Firebase.auth.currentUser != null) {
-                cloudRepository.logRecitationSession(
-                    surahNumber = surah.number.toLong(),
-                    surahName = surah.nameArabic,
-                    fromAyah = fromAyah.toLong(),
-                    toAyah = toAyah.toLong(),
-                    accuracyScore = accuracyScore.toLong(),
-                    mode = mode,
-                    reciterName = reciter.nameArabic
-                )
-            }
-            _statusBannerMessage.value = "تم تسجيل جلسة التلاوة (${accuracyScore}% إتقان) في سجل ختمتك!"
-        }
-    }
-
-    // --- KHATMAH & BOOKMARK OPERATIONS ---
-    fun createNewKhatmahPlan(title: String, targetDays: Int, recitationMode: String) {
-        viewModelScope.launch {
-            val cleanTitle = title.trim().take(100).ifEmpty { "ختمة مباركة" }
-            val safeDays = targetDays.toLong().coerceIn(1L, 365L)
-            val safeMode = if (recitationMode in listOf("reading", "listening", "shadowing")) recitationMode else "shadowing"
-            localDao.upsertKhatmahPlan(
-                LocalKhatmahEntity(
-                    id = UUID.randomUUID().toString(),
-                    title = cleanTitle,
-                    targetDays = safeDays,
-                    completedPages = 0L,
-                    currentSurahNumber = 1L,
-                    currentAyahNumber = 1L,
-                    recitationMode = safeMode
-                )
-            )
-            if (Firebase.auth.currentUser != null) {
-                cloudRepository.createKhatmahPlan(
-                    title = cleanTitle,
-                    targetDays = safeDays,
-                    recitationMode = safeMode
-                )
-            }
-            _statusBannerMessage.value = "تم إنشاء خطة الختمة \"$cleanTitle\" بنجاح!"
-        }
-    }
-
-    fun advanceKhatmahProgress(plan: KhatmahPlan, pagesToAdd: Int) {
-        val newPages = (plan.completedPages + pagesToAdd).coerceIn(0L, 604L)
-        val surah = _selectedSurah.value
-        val currentAyah = _playingAyahNumber.value ?: 1
-        viewModelScope.launch {
-            localDao.updateKhatmahProgress(
-                id = plan.id,
-                pages = newPages,
-                surah = surah.number.toLong(),
-                ayah = currentAyah.toLong()
-            )
-            if (Firebase.auth.currentUser != null) {
-                cloudRepository.updateKhatmahProgress(
-                    planId = plan.id,
-                    completedPages = newPages,
-                    currentSurahNumber = surah.number.toLong(),
-                    currentAyahNumber = currentAyah.toLong()
-                )
-            }
-            _statusBannerMessage.value = "تقبل الله طاعتك! تم تحديث الختمة إلى $newPages / 604 صفحة"
-        }
-    }
-
-    fun deleteKhatmahPlan(planId: String) {
-        viewModelScope.launch {
-            localDao.deleteKhatmahPlan(planId)
-            if (Firebase.auth.currentUser != null) {
-                cloudRepository.deleteKhatmahPlan(planId)
-            }
-        }
-    }
-
     fun saveAyahBookmark(ayah: AyahItem, note: String) {
-        val surah = _selectedSurah.value
         viewModelScope.launch {
-            localDao.upsertBookmark(
-                LocalBookmarkEntity(
-                    id = UUID.randomUUID().toString(),
-                    surahNumber = surah.number.toLong(),
-                    surahName = surah.nameArabic,
-                    ayahNumber = ayah.numberInSurah.toLong(),
-                    pageNumber = ayah.page.toLong(),
-                    ayahSnippet = ayah.textUthmani,
-                    note = note.trim().take(500)
-                )
+            val bookmark = QuranBookmark(
+                id = "bm_${selectedSurah.value.number}_${ayah.numberInSurah}",
+                surahNumber = selectedSurah.value.number,
+                surahName = selectedSurah.value.nameArabic,
+                ayahNumberInSurah = ayah.numberInSurah,
+                ayahText = ayah.textUthmani,
+                note = note,
+                timestamp = System.currentTimeMillis()
             )
-            if (Firebase.auth.currentUser != null) {
-                cloudRepository.addBookmark(
-                    surahNumber = surah.number.toLong(),
-                    surahName = surah.nameArabic,
-                    ayahNumber = ayah.numberInSurah.toLong(),
-                    pageNumber = ayah.page.toLong(),
-                    ayahSnippet = ayah.textUthmani,
-                    note = note
-                )
+            if (localDao != null) {
+                localDao.insertBookmark(LocalBookmarkEntity.fromDomain(bookmark))
+            } else {
+                firestoreRepo.saveBookmark(bookmark)
             }
-            _statusBannerMessage.value = "تم حفظ الآية (${ayah.numberInSurah}) من سورة ${surah.nameArabic} في الفواصل المرجعية"
+            _statusBannerMessage.value = "تم حفظ الآية في الفواصل المرجعية بنجاح"
         }
     }
 
     fun removeBookmark(bookmarkId: String) {
         viewModelScope.launch {
-            localDao.deleteBookmark(bookmarkId)
-            if (Firebase.auth.currentUser != null) {
-                cloudRepository.deleteBookmark(bookmarkId)
+            if (localDao != null) {
+                localDao.deleteBookmark(bookmarkId)
+            } else {
+                firestoreRepo.deleteBookmark(bookmarkId)
+            }
+            _statusBannerMessage.value = "تم حذف الفاصلة المرجعية"
+        }
+    }
+
+    fun saveKhatmahPlan(plan: KhatmahPlan) {
+        viewModelScope.launch {
+            if (localDao != null) {
+                localDao.insertKhatmah(LocalKhatmahEntity.fromDomain(plan))
+            } else {
+                firestoreRepo.saveKhatmahPlan(plan)
+            }
+            _statusBannerMessage.value = "تم حفظ خطة الختمة بنجاح"
+        }
+    }
+
+    fun logAdhkarCompletion(zekrId: String, category: String) {
+        viewModelScope.launch {
+            val log = AdhkarLog(
+                id = java.util.UUID.randomUUID().toString(),
+                zekrId = zekrId,
+                category = category,
+                timestamp = System.currentTimeMillis()
+            )
+            if (localDao != null) {
+                localDao.insertAdhkarLog(LocalAdhkarLogEntity.fromDomain(log))
+            } else {
+                firestoreRepo.saveAdhkarLog(log)
             }
         }
     }
 
-    // --- PRAYER & ADHKAR ---
-    fun selectCityForPrayer(cityPair: Pair<String, String>) {
-        _selectedCityPair.value = cityPair
-        refreshPrayerTimings()
+    fun markLocationPromptShown() {
+        locationManager.markLocationRequested()
+        _hasRequestedLocationBefore.value = true
     }
 
-    fun refreshPrayerTimings() {
-        val pair = _selectedCityPair.value
+    fun updateDeviceLocationFromGps(context: Context) {
+        markLocationPromptShown()
         viewModelScope.launch {
-            _prayerTimings.value = quranService.fetchPrayerTimings(pair.first, pair.second)
-        }
-    }
-
-    fun togglePrayerNotifications(enabled: Boolean) {
-        _prayerNotificationsEnabled.value = enabled
-    }
-
-    fun toggleAdhkarNotifications(enabled: Boolean) {
-        _adhkarNotificationsEnabled.value = enabled
-    }
-
-    fun sendInstantNotificationTest(context: Context, isPrayer: Boolean) {
-        val timings = _prayerTimings.value
-        val sent = if (isPrayer) {
-            PrayerNotificationHelper.sendNotification(
-                context = context,
-                title = "حي على الصلاة — صلاة ${timings.nextPrayerName} (${timings.city})",
-                body = "موعد صلاة ${timings.nextPrayerName} الساعة ${timings.nextPrayerTime}. اللهم رب هذه الدعوة التامة والصلوات القائمة آت محمداً الوسيلة والفضيلة.",
-                isPrayerAlert = true
-            )
-        } else {
-            PrayerNotificationHelper.sendNotification(
-                context = context,
-                title = "تذكير الورد والأذكار اليومية — نور المرتل",
-                body = "«أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ» — لا تنسَ أذكارك ووردك القرآني اليومي.",
-                isPrayerAlert = false
-            )
-        }
-        _statusBannerMessage.value = if (sent) {
-            "تم إرسال الإشعار بنجاح إلى شريط الإشعارات!"
-        } else {
-            "يرجى السماح بصلاحية الإشعارات لتلقي تنبيهات الصلاة والأذكار"
-        }
-    }
-
-    fun recordAdhkarCompleted(category: String, zekrTitle: String, count: Int, target: Int) {
-        viewModelScope.launch {
-            localDao.insertAdhkarLog(
-                LocalAdhkarLogEntity(
-                    id = UUID.randomUUID().toString(),
-                    category = category,
-                    zekrTitle = zekrTitle,
-                    completedCount = count.toLong(),
-                    targetCount = target.toLong()
-                )
-            )
-            if (Firebase.auth.currentUser != null) {
-                cloudRepository.logAdhkarCompletion(
-                    category = category,
-                    zekrTitle = zekrTitle,
-                    completedCount = count.toLong(),
-                    targetCount = target.toLong()
-                )
+            val loc = locationManager.buildGeoLocation(context)
+            if (loc != null) {
+                _userGeoLocation.value = loc
+                refreshPrayerTimesAndQibla()
+                _statusBannerMessage.value = "تم تحديث موقعك الجغرافي واتجاه القبلة بنجاح"
+            } else {
+                _statusBannerMessage.value = "تعذر الحصول على الموقع الحالي، يجدر التحقق من صلاحيات الموقع GPS"
             }
-            _statusBannerMessage.value = "تقبل الله ذكرك: تم تسجيل \"$zekrTitle\" ($count مرة)"
         }
+    }
+
+    private fun refreshPrayerTimesAndQibla() {
+        val loc = _userGeoLocation.value
+        val timings = quranService.getPrayerTimingsForLocation(loc?.latitude ?: 24.7136, loc?.longitude ?: 46.6753)
+        _prayerTimings.value = timings
+        _currentActivePrayer.value = QuranAndPrayerService.getCurrentActivePrayerName(timings)
     }
 
     override fun onCleared() {
