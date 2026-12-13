@@ -404,6 +404,7 @@ fun MushafScreen(
                         surah = selectedSurah,
                         ayah = ayah,
                         tafsirSource = tafsirSource,
+                        fontSize = mushafFontSize,
                         isPlaying = isPlayingThis,
                         isBookmarked = isBookmarked,
                         onPlayClick = {
@@ -766,6 +767,7 @@ private fun AyahWithTafsirCard(
     surah: SurahMeta,
     ayah: AyahItem,
     tafsirSource: TafsirSource,
+    fontSize: Float,
     isPlaying: Boolean,
     isBookmarked: Boolean,
     onPlayClick: () -> Unit,
@@ -856,8 +858,8 @@ private fun AyahWithTafsirCard(
             Text(
                 text = "${ayah.textUthmani} ﴿${ayah.numberInSurah}﴾",
                 fontFamily = AmiriFontFamily,
-                fontSize = 26.sp,
-                lineHeight = 46.sp,
+                fontSize = fontSize.sp,
+                lineHeight = (fontSize * 1.7f).sp,
                 color = if (isPlaying) TealHighlight else GoldLight,
                 textAlign = TextAlign.Right,
                 modifier = Modifier.fillMaxWidth()
