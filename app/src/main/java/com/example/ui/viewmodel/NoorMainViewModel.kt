@@ -72,6 +72,9 @@ class NoorMainViewModel(
     private val _mushafDisplayMode = MutableStateFlow(MushafDisplayMode.AYAH_BY_AYAH)
     val mushafDisplayMode: StateFlow<MushafDisplayMode> = _mushafDisplayMode.asStateFlow()
 
+    private val _mushafFontSize = MutableStateFlow(24f)
+    val mushafFontSize: StateFlow<Float> = _mushafFontSize.asStateFlow()
+
     private val _selectedTafsirSource = MutableStateFlow(TafsirSource.MUYASSAR)
     val selectedTafsirSource: StateFlow<TafsirSource> = _selectedTafsirSource.asStateFlow()
 
@@ -257,6 +260,10 @@ class NoorMainViewModel(
 
     fun setMushafDisplayMode(mode: MushafDisplayMode) {
         _mushafDisplayMode.value = mode
+    }
+
+    fun setMushafFontSize(size: Float) {
+        _mushafFontSize.value = size.coerceIn(16f, 40f)
     }
 
     fun setTafsirSource(source: TafsirSource) {
