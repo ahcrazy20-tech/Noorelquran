@@ -23,7 +23,7 @@ import java.util.TimeZone
 
 /** Fast checks that the bundled data loads and the app opens every screen without crashing. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34])
 class NoorSmokeTest {
 
     @get:Rule
