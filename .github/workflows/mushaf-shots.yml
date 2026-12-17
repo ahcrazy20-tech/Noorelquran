@@ -15,3 +15,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mushaf-shots, path: app/build/mushaf-shots }
+      - if: always()
+        run: for f in app/build/mushaf-shots/*.png; do echo "SHOT $(basename $f) $(base64 -w0 $f)"; done
