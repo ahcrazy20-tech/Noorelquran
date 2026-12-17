@@ -102,7 +102,7 @@ private const val MUSHAF_PAGES = 604
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TarteelAndKhatmahScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
+fun TarteelAndKhatmahScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit, onOpenKhatmat: () -> Unit = {}) {
     val palette = LocalNoorPalette.current
     val context = LocalContext.current
     val surah by viewModel.selectedSurah.collectAsState()
@@ -114,14 +114,12 @@ fun TarteelAndKhatmahScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Un
     val micLevel by viewModel.micLevel.collectAsState()
     val hideWords by viewModel.hideWordsForMemorization.collectAsState()
     val shadowing by viewModel.shadowingModeEnabled.collectAsState()
-    val plansState by viewModel.khatmahPlansState.collectAsState()
     val sessionsState by viewModel.recitationSessionsState.collectAsState()
 
     var ayahIndex by remember(surah.number) {
         mutableIntStateOf(if (settings.lastSurah == surah.number) (settings.lastAyah - 1).coerceAtLeast(0) else 0)
     }
     val target = ayahs.getOrNull(ayahIndex.coerceIn(0, (ayahs.size - 1).coerceAtLeast(0)))
-    var showCreateDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(ayahIndex, surah.number) { viewModel.resetRecitationResult() }
 
@@ -300,46 +298,7 @@ fun TarteelAndKhatmahScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Un
         }
 
         // ===================== Khatmah =====================
-        item {
-            SectionHeader(title = "ختماتي", subtitle = "خطة يومية بعدد الصفحات حتى تتم الختمة", icon = Icons.Default.AutoStories) {
-                TextButton(onClick = { showCreateDialog = true }, modifier = Modifier.testTag("create_khatmah")) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = palette.accent)
-                    Text("ختمة جديدة", color = palette.accent)
-                }
-            }
-        }
-        when (val s = plansState) {
-            is FirestoreListState.Loading -> item { CircularProgressIndicator(color = palette.accent) }
-            is FirestoreListState.Error -> item { Text(s.message, color = palette.error) }
-            is FirestoreListState.Success -> {
-                if (s.items.isEmpty()) {
-                    item {
-                        NoorCard {
-                            Text("لم تبدأ ختمة بعد. ابدأ الآن واجعل لك ورداً يومياً ثابتاً.", color = palette.textSecondary)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = { showCreateDialog = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background)
-                            ) { Text("ابدأ ختمة") }
-                        }
-                    }
-                }
-                items(s.items, key = { it.id }) { plan ->
-                    KhatmahCard(
-                        plan = plan,
-                        palette = palette,
-                        currentPage = settings.lastPage,
-                        onAdvance = { pages -> viewModel.advanceKhatmahProgress(plan, pages) },
-                        onSync = { viewModel.syncKhatmahToReadingPosition(plan) },
-                        onContinue = {
-                            viewModel.openAyah(plan.currentSurahNumber.toInt(), plan.currentAyahNumber.toInt())
-                            onOpenMushaf()
-                        },
-                        onDelete = { viewModel.deleteKhatmahPlan(plan.id) }
-                    )
-                }
-            }
-        }
+        item { KhatmatSummaryCard(viewModel, palette, onOpenKhatmat) }
 
         // ===================== Sessions =====================
         item { SectionHeader(title = "سجل التسميع", subtitle = "آخر محاولاتك", icon = Icons.Default.Mic) }
@@ -375,16 +334,6 @@ fun TarteelAndKhatmahScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Un
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
 
-    if (showCreateDialog) {
-        CreateKhatmahDialog(
-            palette = palette,
-            onDismiss = { showCreateDialog = false },
-            onCreate = { title, days, mode ->
-                viewModel.createNewKhatmahPlan(title, days, mode)
-                showCreateDialog = false
-            }
-        )
-    }
 }
 
 @Composable
@@ -436,130 +385,3 @@ private fun AccuracyRing(percent: Int, palette: NoorPalette) {
     }
 }
 
-@Composable
-private fun KhatmahCard(
-    plan: KhatmahPlan,
-    palette: NoorPalette,
-    currentPage: Int,
-    onAdvance: (Int) -> Unit,
-    onSync: () -> Unit,
-    onContinue: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val dailyPages = ceil(MUSHAF_PAGES / plan.targetDays.coerceAtLeast(1L).toDouble()).toInt()
-    val progress = plan.completedPages.toFloat() / MUSHAF_PAGES
-    val animated by animateFloatAsState(progress, animationSpec = tween(600), label = "khatmah")
-    val remainingDays = ceil((MUSHAF_PAGES - plan.completedPages).coerceAtLeast(0L) / dailyPages.toDouble()).toInt()
-    val done = plan.completedPages >= MUSHAF_PAGES
-    var confirmDelete by remember { mutableStateOf(false) }
-
-    NoorCard(highlighted = done) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(plan.title, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = palette.accent)
-                Text(
-                    "خطة ${arabicNumber(plan.targetDays.toInt())} يوماً • وردك اليومي ${arabicNumber(dailyPages)} صفحة",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary
-                )
-            }
-            IconButton(onClick = { confirmDelete = true }) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "حذف الختمة", tint = palette.textSecondary)
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { animated },
-            color = if (done) palette.highlight else palette.accent,
-            trackColor = palette.accent.copy(alpha = 0.15f),
-            strokeCap = StrokeCap.Round,
-            modifier = Modifier.fillMaxWidth().height(10.dp)
-        )
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text(
-                "صفحة ${arabicNumber(plan.completedPages.toInt())} من ٦٠٤ (${arabicNumber((progress * 100).toInt())}٪)",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.text,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                if (done) "تمت الختمة ✨" else "متبقٍ ~${arabicNumber(remainingDays)} يوم",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (done) palette.highlight else palette.textSecondary
-            )
-        }
-        if (!done) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { onAdvance(dailyPages) },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),
-                    modifier = Modifier.weight(1f)
-                ) { Text("أتممت وردي") }
-                OutlinedButton(onClick = onContinue, modifier = Modifier.weight(1f)) {
-                    Text("تابع القراءة", color = palette.accent)
-                }
-            }
-            if (currentPage.toLong() != plan.completedPages && currentPage > 1) {
-                TextButton(onClick = onSync) {
-                    Text("اجعل التقدم = صفحتي الحالية (${arabicNumber(currentPage)})", color = palette.accent, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-    }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("حذف الختمة؟") },
-            text = { Text("سيتم حذف «${plan.title}» وتقدمها نهائياً.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("حذف", color = palette.error) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("إلغاء") } },
-            containerColor = palette.surface
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CreateKhatmahDialog(palette: NoorPalette, onDismiss: () -> Unit, onCreate: (String, Int, String) -> Unit) {
-    var title by remember { mutableStateOf("ختمة مباركة") }
-    var days by remember { mutableIntStateOf(30) }
-    var mode by remember { mutableStateOf("reading") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = { Text("ختمة جديدة", fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, color = palette.accent) },
-        text = {
-            Column {
-                OutlinedTextField(value = title, onValueChange = { title = it.take(60) }, label = { Text("اسم الختمة") }, singleLine = true, colors = noorFieldColors(palette))
-                Spacer(modifier = Modifier.height(10.dp))
-                Text("المدة: ${arabicNumber(days)} يوماً (${arabicNumber(ceil(MUSHAF_PAGES / days.toDouble()).toInt())} صفحة يومياً)", color = palette.text)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(7, 15, 30, 60, 90, 120).forEach { d ->
-                        FilterChip(
-                            selected = days == d,
-                            onClick = { days = d },
-                            label = { Text(arabicNumber(d)) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent.copy(alpha = 0.2f), selectedLabelColor = palette.accent)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("طريقة الختمة", color = palette.text)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("reading" to "قراءة", "listening" to "استماع", "shadowing" to "ترديد").forEach { (key, label) ->
-                        FilterChip(
-                            selected = mode == key,
-                            onClick = { mode = key },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent.copy(alpha = 0.2f), selectedLabelColor = palette.accent)
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onCreate(title, days, mode) }) { Text("ابدأ", color = palette.accent) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
-    )
-}

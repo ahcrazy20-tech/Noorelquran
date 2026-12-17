@@ -59,11 +59,15 @@ object NoorNotifications {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun post(context: Context, id: Int, title: String, body: String, isPrayer: Boolean): Boolean {
+    fun post(context: Context, id: Int, title: String, body: String, isPrayer: Boolean, openTab: String? = null): Boolean {
         ensureChannels(context)
         if (!canPost(context)) return false
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?: Intent().setClassName(context, "com.example.MainActivity")
+        if (openTab != null) {
+            launch.putExtra(com.example.widget.NoorWidgets.EXTRA_OPEN_TAB, openTab)
+            launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
         val contentIntent = PendingIntent.getActivity(
             context,
             id,

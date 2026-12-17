@@ -1099,6 +1099,34 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     }
 
     // =====================================================================
+    // KHUSHU MODE + HANDS-FREE PAGE TURNING
+    // =====================================================================
+
+    private val _khushu = MutableStateFlow(false)
+    val khushu: StateFlow<Boolean> = _khushu.asStateFlow()
+
+    fun setKhushu(on: Boolean) {
+        _khushu.value = on
+        if (on && !com.example.util.KhushuMode.hasAccess(app)) {
+            _statusBannerMessage.value = "فعّل صلاحية «عدم الإزعاج» لنور المرتل لتُكتم الإشعارات، الإضاءة الدافئة تعمل الآن"
+            com.example.util.KhushuMode.requestAccess(app)
+            return
+        }
+        val silenced = com.example.util.KhushuMode.apply(app, on)
+        if (on && silenced) _statusBannerMessage.value = "وضع الخشوع: كُتمت الإشعارات (الأذان والمنبهات تعمل)، وإضاءة دافئة للقراءة"
+    }
+
+    /** Wave a hand over the phone's top sensor to turn the page. */
+    private val _handsFree = MutableStateFlow(false)
+    val handsFree: StateFlow<Boolean> = _handsFree.asStateFlow()
+    fun setHandsFree(on: Boolean) { _handsFree.value = on }
+
+    /** Automatic page turn every N seconds in page view (auto-scroll in ayah view); 0 = off. */
+    private val _autoTurnSeconds = MutableStateFlow(0)
+    val autoTurnSeconds: StateFlow<Int> = _autoTurnSeconds.asStateFlow()
+    fun setAutoTurn(seconds: Int) { _autoTurnSeconds.value = seconds.coerceIn(0, 600) }
+
+    // =====================================================================
     // NAVIGATION REQUESTS (voice assistant, notifications, cards)
     // =====================================================================
 
@@ -1821,5 +1849,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         super.onCleared()
         speech.stop()
+        voiceSpeech.stop()
+        if (_khushu.value) com.example.util.KhushuMode.apply(app, false)
     }
 }

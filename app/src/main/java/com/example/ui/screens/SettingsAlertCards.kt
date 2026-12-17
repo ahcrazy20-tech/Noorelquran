@@ -125,6 +125,16 @@ fun AdhanSettingsCard(viewModel: NoorMainViewModel, palette: NoorPalette) {
         AlertSwitch("تذكير السحور في رمضان", "قبل الفجر بـ ${arabicNumber(alerts.suhoorMinutes)} دقيقة", alerts.suhoorReminder, palette) { on ->
             viewModel.updateAlerts { it.copy(suhoorReminder = on) }
         }
+        AlertSwitch("النشرة الصباحية الصوتية", "كل يوم: آية بصوت القارئ، وذكر، وورد ختمتك، والصلاة القادمة", alerts.briefingEnabled, palette) { on ->
+            viewModel.updateAlerts { it.copy(briefingEnabled = on) }
+        }
+        if (alerts.briefingEnabled) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(5, 6, 7, 8, 9).forEach { h ->
+                    AlertChip(hourLabel(h), alerts.briefingHour == h, palette) { viewModel.updateAlerts { it.copy(briefingHour = h, briefingMinute = 0) } }
+                }
+            }
+        }
         Button(
             onClick = viewModel::testAdhan,
             colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),

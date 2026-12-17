@@ -13,4 +13,8 @@
     <string name="widget_ayah_desc">آية اليوم من القرآن الكريم</string>
     <string name="widget_prayer_label">نور المرتل • الصلاة القادمة</string>
     <string name="widget_ayah_label">نور المرتل • آية اليوم</string>
+    <string name="shortcut_voice">المساعد الصوتي</string>
+    <string name="shortcut_khatmat">ختماتي</string>
+    <string name="shortcut_camera">المصحف بالكاميرا</string>
+    <string name="shortcut_briefing">النشرة الصباحية</string>
 </resources>
