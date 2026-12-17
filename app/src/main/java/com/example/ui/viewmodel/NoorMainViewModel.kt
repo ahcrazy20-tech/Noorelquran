@@ -297,6 +297,12 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun pageVerses(page: Int): List<QuranVerse> = store.page(page)
 
+    /** Opens the mushaf at the first ayah of [page]. */
+    fun openPage(page: Int) {
+        val v = store.page(page.coerceIn(1, 604)).firstOrNull() ?: return
+        openAyah(v.surah, v.ayah)
+    }
+
     fun pageOf(surah: Int, ayah: Int): Int? = store.verse(surah, ayah)?.page
 
     suspend fun tafsirFor(surah: Int, ayah: Int): String? =
@@ -404,6 +410,64 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         val start = fromAyah?.let { f -> verses.indexOfFirst { it.surah == f.surah && it.ayah == f.ayah } }?.coerceAtLeast(0) ?: 0
         val s = prefs.current
         player.play(audioFor(verses), start, s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value)
+    }
+
+    // ---- Listening tools: sleep timer, A-B range repeat, whole-juz download ----
+
+    val sleepAt: StateFlow<Long?> = player.sleepAt
+
+    fun setSleepTimer(minutes: Int) {
+        player.setSleepTimer(minutes)
+        _statusBannerMessage.value = if (minutes > 0) "سيتوقف الشيخ بهدوء بعد ${minutes} دقيقة" else "تم إلغاء مؤقت النوم"
+    }
+
+    /** Plays ayat [from]..[to] of [surah] as one block, [loops] times (A-B repeat for memorising). */
+    fun playRange(surah: Int, from: Int, to: Int, loops: Int) {
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val verses = store.surah(surah).filter { it.ayah in minOf(from, to)..maxOf(from, to) }
+            if (verses.isEmpty()) return@launch
+            val s = prefs.current
+            player.play(audioFor(verses), 0, s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value, loops)
+        }
+    }
+
+    fun downloadJuzForOffline(reciter: ReciterInfo, juz: Int) {
+        val key = "juz_${reciter.id}_$juz"
+        if (downloadJobs.containsKey(key)) return
+        downloadJobs[key] = viewModelScope.launch {
+            store.ensureLoaded()
+            _downloadProgressMap.value = _downloadProgressMap.value + (key to 0)
+            val verses = (1..store.totalVerses).mapNotNull { store.verseByGlobal(it) }.filter { it.juz == juz }
+            val bySurah = verses.groupBy { it.surah }
+            var done = 0
+            var failure: Throwable? = null
+            for ((surahNumber, list) in bySurah) {
+                val base = done
+                val result = downloads.downloadSurah(reciter, surahNumber, list.map { it.ayah to it.globalNumber }) { pct ->
+                    val overall = ((base + list.size * pct / 100) * 100) / verses.size.coerceAtLeast(1)
+                    if (_downloadProgressMap.value[key] != overall) _downloadProgressMap.value = _downloadProgressMap.value + (key to overall)
+                }
+                done += list.size
+                result.onFailure { failure = it }
+                if (failure != null) break
+            }
+            _downloadProgressMap.value = _downloadProgressMap.value - key
+            downloadJobs.remove(key)
+            refreshDownloadedSurahs()
+            val f = failure
+            _statusBannerMessage.value = when {
+                f == null -> "تم تنزيل الجزء ${juz} كاملاً بصوت ${reciter.nameArabic} — يعمل بدون إنترنت"
+                f is kotlinx.coroutines.CancellationException -> "تم إلغاء تنزيل الجزء"
+                else -> f.localizedMessage ?: "تعذر تنزيل الجزء"
+            }
+        }
+    }
+
+    fun cancelJuzDownload(reciterId: String, juz: Int) {
+        val key = "juz_${reciterId}_$juz"
+        downloadJobs.remove(key)?.cancel()
+        _downloadProgressMap.value = _downloadProgressMap.value - key
     }
 
     fun togglePause() {
@@ -704,23 +768,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         AdhanScheduler.scheduleAll(app)
     }
 
-    private fun hijriToday(tz: TimeZone, adjustment: Int): HijriDate {
-        val cal = Calendar.getInstance(tz)
-        cal.add(Calendar.DAY_OF_YEAR, adjustment)
-        // Prefer ICU's Umm al-Qura calendar; fall back to the tabular calendar.
-        return try {
-            val icu = android.icu.util.Calendar.getInstance(android.icu.util.ULocale("ar@calendar=islamic-umalqura"))
-            icu.timeZone = android.icu.util.TimeZone.getTimeZone(tz.id)
-            icu.timeInMillis = cal.timeInMillis
-            HijriDate(
-                year = icu.get(android.icu.util.Calendar.YEAR),
-                month = icu.get(android.icu.util.Calendar.MONTH) + 1,
-                day = icu.get(android.icu.util.Calendar.DAY_OF_MONTH)
-            )
-        } catch (e: Throwable) {
-            HijriCalendarMath.fromGregorian(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
-        }
-    }
+    private fun hijriToday(tz: TimeZone, adjustment: Int): HijriDate =
+        com.example.domain.HijriUtil.hijriFor(System.currentTimeMillis(), tz, adjustment)
 
     fun selectCityForPrayer(city: QuranStaticCatalog.City) {
         prefs.update {

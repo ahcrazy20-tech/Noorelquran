@@ -104,7 +104,7 @@ import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel) {
+fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit = {}) {
     val palette = LocalNoorPalette.current
     val context = LocalContext.current
     val day by viewModel.prayerDay.collectAsState()
@@ -174,6 +174,7 @@ fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel) {
             }
         } else {
             item { NextPrayerHero(prayerDay, palette) }
+            item { RamadanCard(viewModel, prayerDay, palette, onOpenMushaf) }
             item {
                 NoorCard {
                     Prayer.entries.forEach { prayer ->
@@ -188,6 +189,7 @@ fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel) {
                 }
             }
             item { QiblaCompassCard(viewModel, prayerDay, palette) }
+            item { OccasionsCard(prayerDay, settings.hijriAdjustment, palette) }
         }
 
         // ---------- Sebha ----------

@@ -130,6 +130,8 @@ fun RecitersAndDownloadsScreen(viewModel: NoorMainViewModel) {
             }
         }
 
+        item { ListeningToolsCard(viewModel, palette) }
+
         item {
             SectionHeader(
                 title = "السور بصوت ${selected.nameArabic}",

@@ -324,7 +324,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     onOpenMushaf = { destination = NoorDestination.MUSHAF }
                 )
                 NoorDestination.AI_COMPANION.name -> AiQuranCompanionScreen(aiViewModel = aiViewModel, mainViewModel = viewModel)
-                else -> PrayerAndAdhkarScreen(viewModel = viewModel)
+                else -> PrayerAndAdhkarScreen(viewModel = viewModel, onOpenMushaf = { destination = NoorDestination.MUSHAF })
             }
         }
     }

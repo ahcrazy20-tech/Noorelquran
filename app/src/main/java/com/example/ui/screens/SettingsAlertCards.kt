@@ -111,6 +111,20 @@ fun AdhanSettingsCard(viewModel: NoorMainViewModel, palette: NoorPalette) {
                 }
             }
         }
+        Text("تنبيه الإقامة بعد الأذان", color = palette.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0, 10, 15, 20, 25).forEach { m ->
+                AlertChip(if (m == 0) "بدون" else "${arabicNumber(m)} د", alerts.iqamaMinutes == m, palette) {
+                    viewModel.updateAlerts { it.copy(iqamaMinutes = m) }
+                }
+            }
+        }
+        AlertSwitch("تذكير بصيام السنن", "مساء اليوم السابق: الاثنين والخميس، الأيام البيض، عرفة، عاشوراء، الست من شوال", alerts.fastingReminders, palette) { on ->
+            viewModel.updateAlerts { it.copy(fastingReminders = on) }
+        }
+        AlertSwitch("تذكير السحور في رمضان", "قبل الفجر بـ ${arabicNumber(alerts.suhoorMinutes)} دقيقة", alerts.suhoorReminder, palette) { on ->
+            viewModel.updateAlerts { it.copy(suhoorReminder = on) }
+        }
         Button(
             onClick = viewModel::testAdhan,
             colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),

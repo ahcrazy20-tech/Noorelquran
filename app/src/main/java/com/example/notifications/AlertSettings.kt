@@ -27,7 +27,15 @@ data class AlertSettings(
     val salawatEndHour: Int = 22,
     val salawatFridayBoost: Boolean = true,
     val salawatVoice: SalawatVoice = SalawatVoice.SPOKEN,
-    val salawatCustomUri: String? = null
+    val salawatCustomUri: String? = null,
+    /** Minutes after the adhan for an iqama alert; 0 = off. */
+    val iqamaMinutes: Int = 0,
+    /** Evening reminder before a sunnah fast (Mon/Thu, White Days, Arafah, Ashura, six of Shawwal). */
+    val fastingReminders: Boolean = true,
+    /** Suhoor reminder before Fajr during Ramadan. */
+    val suhoorReminder: Boolean = true,
+    /** Minutes before Fajr for the suhoor reminder. */
+    val suhoorMinutes: Int = 45
 ) {
     companion object {
         const val SOUND_SYSTEM = "system"
@@ -60,6 +68,10 @@ class AlertSettingsStore private constructor(context: Context) {
             putBoolean("salawat_fri", next.salawatFridayBoost)
             putString("salawat_voice", next.salawatVoice.name)
             putString("salawat_custom", next.salawatCustomUri)
+            putInt("iqama", next.iqamaMinutes)
+            putBoolean("fasting", next.fastingReminders)
+            putBoolean("suhoor", next.suhoorReminder)
+            putInt("suhoor_min", next.suhoorMinutes)
         }.apply()
     }
 
@@ -78,7 +90,11 @@ class AlertSettingsStore private constructor(context: Context) {
             salawatEndHour = prefs.getInt("salawat_end", d.salawatEndHour),
             salawatFridayBoost = prefs.getBoolean("salawat_fri", d.salawatFridayBoost),
             salawatVoice = SalawatVoice.entries.firstOrNull { it.name == prefs.getString("salawat_voice", null) } ?: d.salawatVoice,
-            salawatCustomUri = prefs.getString("salawat_custom", null)
+            salawatCustomUri = prefs.getString("salawat_custom", null),
+            iqamaMinutes = prefs.getInt("iqama", d.iqamaMinutes),
+            fastingReminders = prefs.getBoolean("fasting", d.fastingReminders),
+            suhoorReminder = prefs.getBoolean("suhoor", d.suhoorReminder),
+            suhoorMinutes = prefs.getInt("suhoor_min", d.suhoorMinutes)
         )
     }
 

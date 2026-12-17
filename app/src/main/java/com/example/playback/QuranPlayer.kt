@@ -49,6 +49,40 @@ class QuranPlayer private constructor(private val appContext: Context) {
     private val _awaitingRepeat = MutableStateFlow(false)
     val awaitingRepeat: StateFlow<Boolean> = _awaitingRepeat.asStateFlow()
 
+    /** Epoch millis when the sleep timer will stop playback, or null. */
+    private val _sleepAt = MutableStateFlow<Long?>(null)
+    val sleepAt: StateFlow<Long?> = _sleepAt.asStateFlow()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var fadeStep = 0
+    private val fadeRunnable = object : Runnable {
+        override fun run() {
+            val c = controller ?: return
+            fadeStep++
+            if (fadeStep >= FADE_STEPS) {
+                c.pause()
+                c.volume = 1f
+                _sleepAt.value = null
+                return
+            }
+            c.volume = (1f - fadeStep.toFloat() / FADE_STEPS).coerceIn(0f, 1f)
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
+    /** Stops the recitation gently (15 s fade-out) after [minutes]; 0 cancels. */
+    fun setSleepTimer(minutes: Int) {
+        handler.removeCallbacks(fadeRunnable)
+        controller?.volume = 1f
+        if (minutes <= 0) {
+            _sleepAt.value = null
+            return
+        }
+        val total = minutes * 60_000L
+        _sleepAt.value = System.currentTimeMillis() + total
+        fadeStep = 0
+        handler.postDelayed(fadeRunnable, (total - FADE_STEPS * 1000L).coerceAtLeast(0L))
+    }
+
     private val _errors = MutableStateFlow<String?>(null)
     val errors: StateFlow<String?> = _errors.asStateFlow()
 
@@ -110,23 +144,25 @@ class QuranPlayer private constructor(private val appContext: Context) {
         startIndex: Int = 0,
         repeatEach: Int = 1,
         speed: Float = 1f,
-        shadowing: Boolean = false
+        shadowing: Boolean = false,
+        loops: Int = 1
     ) {
         if (items.isEmpty()) return
         _errors.value = null
         _awaitingRepeat.value = false
         PlaybackBridge.pauseAtEndOfEachAyah = shadowing
         val repeats = repeatEach.coerceIn(1, 10)
-        val mediaItems = ArrayList<MediaItem>(items.size * repeats)
+        val loopCount = loops.coerceIn(1, 50)
+        val mediaItems = ArrayList<MediaItem>(items.size * repeats * loopCount)
         var startMediaIndex = 0
-        items.forEachIndexed { idx, item ->
-            if (idx == startIndex) startMediaIndex = mediaItems.size
+        for (loop in 0 until loopCount) items.forEachIndexed { idx, item ->
+            if (loop == 0 && idx == startIndex) startMediaIndex = mediaItems.size
             repeat(repeats) { r ->
                 val uri = item.localFile?.takeIf { it.exists() && it.length() > 1_000 }?.let { Uri.fromFile(it) }
                     ?: Uri.parse(item.url)
                 mediaItems.add(
                     MediaItem.Builder()
-                        .setMediaId("${item.surah}:${item.ayah}:$r")
+                        .setMediaId("${item.surah}:${item.ayah}:${loop}_$r")
                         .setUri(uri)
                         .setMediaMetadata(
                             MediaMetadata.Builder()
@@ -189,6 +225,8 @@ class QuranPlayer private constructor(private val appContext: Context) {
     }
 
     companion object {
+        private const val FADE_STEPS = 15
+
         @Volatile
         private var instance: QuranPlayer? = null
 

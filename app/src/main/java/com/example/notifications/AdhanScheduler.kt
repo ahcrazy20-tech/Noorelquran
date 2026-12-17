@@ -33,7 +33,7 @@ object AdhanScheduler {
     private const val EXTRA_FAJR = "is_fajr"
 
     private val allRequestCodes: List<Int> =
-        (0..19).toList() + (100..119).toList() + (200..209).toList() + (300..319).toList() + listOf(999)
+        (0..19).toList() + (100..119).toList() + (200..209).toList() + (300..339).toList() + (210..215).toList() + listOf(999)
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -71,6 +71,14 @@ object AdhanScheduler {
                     }
                     schedule(app, am, dayOffset * 10 + prayer.ordinal, at, KIND_PRAYER, "صلاة ${prayer.arabicName}", body, prayer == Prayer.FAJR)
                 }
+                val iqama = alerts.iqamaMinutes
+                if (iqama > 0 && at + iqama * 60_000L > now) {
+                    schedule(
+                        app, am, 320 + dayOffset * 10 + prayer.ordinal, at + iqama * 60_000L, KIND_ADHKAR,
+                        "إقامة صلاة ${prayer.arabicName}",
+                        "قد قامت الصلاة — «أرحنا بها يا بلال». استوُوا واعتدلوا."
+                    )
+                }
                 val pre = alerts.preReminderMinutes
                 if (pre > 0 && at - pre * 60_000L > now) {
                     schedule(
@@ -90,6 +98,24 @@ object AdhanScheduler {
                 if (evening > now) {
                     schedule(app, am, 101 + dayOffset * 10, evening, KIND_ADHKAR,
                         "أذكار المساء", "حصّن يومك بأذكار المساء، تقبّل الله منك.")
+                }
+            }
+            // Fasting: an evening reminder for tomorrow's sunnah fast, and suhoor in Ramadan.
+            val tomorrowCal = Calendar.getInstance(tz).apply { timeInMillis = cal.timeInMillis; add(Calendar.DAY_OF_YEAR, 1) }
+            val tomorrowHijri = com.example.domain.HijriUtil.hijriFor(tomorrowCal.timeInMillis, tz, settings.hijriAdjustment)
+            if (alerts.fastingReminders) {
+                val reason = com.example.domain.FastingCalendar.sunnahReason(tomorrowCal.get(Calendar.DAY_OF_WEEK), tomorrowHijri)
+                val evening = times.epochMillis(Prayer.ISHA) + 20 * 60_000L
+                if (reason != null && evening > now) {
+                    schedule(app, am, 210 + dayOffset, evening, KIND_ADHKAR, "غداً فرصة صيام 🌙", "$reason. لا تنسَ نية الصيام والسحور.")
+                }
+            }
+            val todayHijri = com.example.domain.HijriUtil.hijriFor(cal.timeInMillis, tz, settings.hijriAdjustment)
+            if (alerts.suhoorReminder && todayHijri.month == com.example.domain.FastingCalendar.RAMADAN) {
+                val suhoor = times.epochMillis(Prayer.FAJR) - alerts.suhoorMinutes * 60_000L
+                if (suhoor > now) {
+                    schedule(app, am, 212 + dayOffset, suhoor, KIND_ADHKAR, "وقت السحور",
+                        "«تسحّروا فإن في السحور بركة» متفق عليه — الفجر ${times.formatted(Prayer.FAJR)}")
                 }
             }
             if (settings.dailyWirdReminder) {
