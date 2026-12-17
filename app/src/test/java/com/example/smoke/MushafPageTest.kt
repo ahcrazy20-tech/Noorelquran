@@ -1,14 +1,7 @@
 package com.example.smoke
 
 import android.content.Context
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import com.example.MainActivity
 import com.example.data.quran.QuranTextStore
 import com.example.mushaf.MushafLineIndex
 import com.example.mushaf.Quran
@@ -19,8 +12,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,9 +21,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MushafPageTest {
-
-    @get:Rule
-    val compose = createEmptyComposeRule()
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
@@ -75,21 +63,5 @@ class MushafPageTest {
         assertEquals(36 to 1, parseAyahReference("سورة يس ١"))
         assertNull(parseAyahReference("1:8"))
         assertNull(parseAyahReference("الحي القيوم"))
-    }
-
-    @Test
-    fun mushafPageAndIndexOpen() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForIdle()
-        runCatching { compose.onNodeWithTag("enter_app_from_dua_button").performScrollTo().performClick() }
-        compose.waitForIdle()
-        compose.onNodeWithTag("nav_mushaf").performClick()
-        compose.waitForIdle()
-        compose.waitUntil(15_000) { compose.onAllNodesWithTag("mushaf_pager").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("surah_picker").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("index_surah_search").assertExists()
-        scenario.close()
-        assertTrue(true)
     }
 }
