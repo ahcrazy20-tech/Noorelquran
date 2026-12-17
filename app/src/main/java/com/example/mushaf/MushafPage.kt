@@ -20,7 +20,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -595,7 +597,10 @@ private fun MushafPageBody(
                             size = Size(p.width * 0.88f, h),
                             cornerRadius = CornerRadius(h / 2f)
                         )
-                    } else drawText(p.layout, topLeft = Offset(p.left, line.textTop))
+                    } else {
+                        drawText(p.layout, topLeft = Offset(p.left, line.textTop))
+                        drawTajweed(p.layout, p.tajweed, Offset(p.left, line.textTop), line.bandTop, line.bandBottom, colors::tajweedColor)
+                    }
                 }
             }
         }
@@ -770,7 +775,8 @@ private fun placeTokens(
 
     val spans = tokens.map { tokenSpans(it, tajweedByAyah[it.ayahId]) }
     val layouts = tokens.mapIndexed { i, t ->
-        measurer.measureToken(t, if (t.isEndMark) markerStyle else style, spans[i], colors::tajweedColor)
+        // Measured plain: colour is painted on top (see drawTajweed), never by splitting the word into styled runs.
+        measurer.measureToken(t, if (t.isEndMark) markerStyle else style)
     }
     val widths = layouts.map { it.size.width.toFloat() }
 
@@ -789,4 +795,32 @@ private fun placeTokens(
         x -= spaceWidth + extraPerGap
     }
     return placed
+}
+
+/**
+ * Paints tajweed colours over an already drawn word. Colour spans inside the text split it into
+ * separately shaped runs, and the Uthmani font then loses glyphs and marks at the joins (seen as
+ * missing letters on Android). So the whole word is drawn once in ink, then redrawn in each rule's
+ * colour clipped to the horizontal extent of that rule's letters: shaping is never touched.
+ */
+internal fun DrawScope.drawTajweed(
+    layout: TextLayoutResult,
+    spans: List<TajweedSpan>,
+    topLeft: Offset,
+    clipTop: Float,
+    clipBottom: Float,
+    colorOf: (TajweedRule) -> Color
+) {
+    if (spans.isEmpty()) return
+    val length = layout.layoutInput.text.length
+    spans.forEach { s ->
+        val start = s.start.coerceIn(0, length)
+        val end = s.end.coerceIn(start, length)
+        if (start >= end) return@forEach
+        val bounds = runCatching { layout.getPathForRange(start, end).getBounds() }.getOrNull() ?: return@forEach
+        if (bounds.width <= 0f) return@forEach
+        clipRect(left = topLeft.x + bounds.left, top = clipTop, right = topLeft.x + bounds.right, bottom = clipBottom) {
+            drawText(layout, color = colorOf(s.rule), topLeft = topLeft)
+        }
+    }
 }

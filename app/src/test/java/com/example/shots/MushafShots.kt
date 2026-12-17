@@ -62,6 +62,17 @@ class MushafShots {
         )
         val shown = mutableStateOf(shots.first())
         rule.setContent {
+            if (textShot.value) {
+                androidx.compose.foundation.layout.Column(Modifier.size(411.dp, 760.dp).background(ParchmentDayPalette.mushafPage)) {
+                    com.example.mushaf.QuranText(
+                        ayahs = all.filter { it.surah == 2 && it.number in 255..256 },
+                        fontSize = androidx.compose.ui.unit.TextUnit(24f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        tajweed = true,
+                        colors = mushafColorsFor(ParchmentDayPalette)
+                    )
+                }
+                return@setContent
+            }
             val s = shown.value
             val palette = palettes[s.palette]
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -91,6 +102,7 @@ class MushafShots {
             }
         }
         val outDir = File("build/mushaf-shots").apply { mkdirs() }
+        val textShot = mutableStateOf(false)
         shots.forEach { s ->
             rule.runOnUiThread { shown.value = s }
             rule.waitForIdle()
@@ -99,5 +111,11 @@ class MushafShots {
             rule.runOnUiThread { view.draw(Canvas(bitmap)) }
             File(outDir, "${s.name}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+        rule.runOnUiThread { textShot.value = true }
+        rule.waitForIdle()
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(bitmap)) }
+        File(outDir, "quran_text.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

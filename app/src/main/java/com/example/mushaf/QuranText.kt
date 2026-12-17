@@ -11,6 +11,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
@@ -72,13 +75,15 @@ fun QuranText(
         selectedAyahIds, highlightedAyahs, playingAyahIds
     ) {
         val ranges = ArrayList<Pair<IntRange, Ayah>>(ayahs.size)
+        val tajweedSpans = ArrayList<TajweedSpan>()
         val text = buildAnnotatedString {
             ayahs.forEachIndexed { i, ayah ->
                 val start = length
                 append(ayah.text)
                 if (tajweed) {
+                    // Painted over the drawn text (see below), never as colour spans that split shaping.
                     TajweedAnnotator.annotate(ayah.text, naturalMadd).forEach { s ->
-                        addStyle(SpanStyle(color = colors.tajweedColor(s.rule)), start + s.start, start + s.end)
+                        tajweedSpans += TajweedSpan(start + s.start, start + s.end, s.rule)
                     }
                 }
                 append(' ')
@@ -96,7 +101,7 @@ fun QuranText(
                 if (i != ayahs.lastIndex) append(' ')
             }
         }
-        text to ranges
+        Triple(text, ranges, tajweedSpans)
     }
 
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -108,9 +113,22 @@ fun QuranText(
         }
     }
 
+    val paint = Modifier.drawWithContent {
+        drawContent()
+        val l = layout ?: return@drawWithContent
+        val length = l.layoutInput.text.length
+        built.third.forEach { s ->
+            val a = s.start.coerceIn(0, length)
+            val b = s.end.coerceIn(a, length)
+            if (a >= b) return@forEach
+            val path = runCatching { l.getPathForRange(a, b) }.getOrNull() ?: return@forEach
+            clipPath(path) { drawText(l, color = colors.tajweedColor(s.rule)) }
+        }
+    }
+
     BasicText(
         text = built.first,
-        modifier = modifier.then(tapModifier),
+        modifier = modifier.then(tapModifier).then(paint),
         style = style,
         onTextLayout = { layout = it }
     )
