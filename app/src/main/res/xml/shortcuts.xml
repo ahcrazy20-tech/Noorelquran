@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="voice"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_voice"
+        android:shortcutLongLabel="@string/shortcut_voice">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.nooralmurattil.qrxvkp"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="open_tab" android:value="voice" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="khatmat"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_khatmat"
+        android:shortcutLongLabel="@string/shortcut_khatmat">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.nooralmurattil.qrxvkp"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="open_tab" android:value="khatmat" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="camera"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_camera"
+        android:shortcutLongLabel="@string/shortcut_camera">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.nooralmurattil.qrxvkp"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="open_tab" android:value="camera" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="briefing"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_briefing"
+        android:shortcutLongLabel="@string/shortcut_briefing">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.nooralmurattil.qrxvkp"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="open_tab" android:value="briefing" />
+        </intent>
+    </shortcut>
+</shortcuts>

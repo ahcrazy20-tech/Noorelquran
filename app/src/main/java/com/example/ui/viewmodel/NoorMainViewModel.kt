@@ -80,6 +80,8 @@ data class PrayerDay(
 /** Self-reported sessions ("I finished reading the ayah") have no measured accuracy. */
 const val SELF_REPORTED_ACCURACY = -1L
 
+private const val READ_DWELL_MS = 12_000L
+
 class NoorMainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application
@@ -92,6 +94,9 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     private val localDao = NoorLocalDatabase.getInstance(app).noorDao()
 
     private val readingStats = com.example.data.stats.ReadingStats.get(app)
+    private val khatmahStore = com.example.data.khatmah.KhatmahStore.get(app)
+    private val voiceSpeech = SpeechRecitationManager(app)
+    private val speaker by lazy { com.example.speech.VoiceSpeaker.get(app) }
     val stats: StateFlow<com.example.data.stats.StatsSnapshot> = readingStats.snapshot
 
     fun refreshStats() = readingStats.refresh()
@@ -215,6 +220,28 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             player.errors.collect { err -> if (err != null) { _statusBannerMessage.value = err; player.consumeError() } }
         }
+        // Listening khatmah: a page counts once the reciter reaches its last ayah.
+        viewModelScope.launch {
+            player.nowPlaying.collect { np ->
+                np ?: return@collect
+                val v = store.verse(np.surah, np.ayah) ?: return@collect
+                if (store.page(v.page).lastOrNull()?.let { it.surah == v.surah && it.ayah == v.ayah } == true) {
+                    khatmahStore.record(com.example.data.khatmah.KhatmahKind.LISTENING, v.page)
+                }
+            }
+        }
+        // One-time move of the old khatmah plans into the new smart khatmah system.
+        viewModelScope.launch {
+            if (!khatmahStore.migrated) {
+                runCatching {
+                    localDao.snapshotKhatmahPlans().forEach { old ->
+                        val kind = if (old.recitationMode == "listening") com.example.data.khatmah.KhatmahKind.LISTENING else com.example.data.khatmah.KhatmahKind.READING
+                        khatmahStore.create(old.title, kind, old.targetDays.toInt(), old.completedPages.toInt())
+                    }
+                }
+                khatmahStore.setMigrated()
+            }
+        }
         downloads.cleanupLegacyFiles()
         refreshDownloadedSurahs()
         refreshPrayerDay()
@@ -336,6 +363,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun onMushafPageChanged(page: Int) {
         val first = store.page(page).firstOrNull() ?: return
         readingStats.recordPage(page)
+        noteReadingPage(page)
         prefs.update { it.copy(lastPage = page, lastSurah = first.surah, lastAyah = first.ayah) }
         if (first.surah != _selectedSurah.value.number) {
             _selectedSurah.value = surahMeta(first.surah)
@@ -346,6 +374,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun saveReadingPosition(surah: Int, ayah: Int) {
         val v = store.verse(surah, ayah) ?: return
         readingStats.recordPage(v.page)
+        noteReadingPage(v.page)
         if (prefs.current.lastSurah == surah && prefs.current.lastAyah == ayah) return
         prefs.update { it.copy(lastSurah = surah, lastAyah = ayah, lastPage = v.page) }
     }
@@ -1058,6 +1087,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun markMemorized(pages: List<Int>) {
         hifzStore.addPages(pages)
+        pages.forEach { khatmahStore.record(com.example.data.khatmah.KhatmahKind.HIFZ, it) }
         _statusBannerMessage.value = "أُضيفت ${pages.size} صفحة لجدول المراجعة — سنذكّرك بكل صفحة قبل أن تُنسى بإذن الله"
     }
 
@@ -1066,6 +1096,538 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun reviewHifzPage(page: Int, grade: com.example.data.hifz.ReviewGrade) {
         hifzStore.review(page, grade)
         readingStats.recordPage(page)
+    }
+
+    // =====================================================================
+    // KHUSHU MODE + HANDS-FREE PAGE TURNING
+    // =====================================================================
+
+    private val _khushu = MutableStateFlow(false)
+    val khushu: StateFlow<Boolean> = _khushu.asStateFlow()
+
+    fun setKhushu(on: Boolean) {
+        _khushu.value = on
+        if (on && !com.example.util.KhushuMode.hasAccess(app)) {
+            _statusBannerMessage.value = "فعّل صلاحية «عدم الإزعاج» لنور المرتل لتُكتم الإشعارات، الإضاءة الدافئة تعمل الآن"
+            com.example.util.KhushuMode.requestAccess(app)
+            return
+        }
+        val silenced = com.example.util.KhushuMode.apply(app, on)
+        if (on && silenced) _statusBannerMessage.value = "وضع الخشوع: كُتمت الإشعارات (الأذان والمنبهات تعمل)، وإضاءة دافئة للقراءة"
+    }
+
+    /** Wave a hand over the phone's top sensor to turn the page. */
+    private val _handsFree = MutableStateFlow(false)
+    val handsFree: StateFlow<Boolean> = _handsFree.asStateFlow()
+    fun setHandsFree(on: Boolean) { _handsFree.value = on }
+
+    /** Automatic page turn every N seconds in page view (auto-scroll in ayah view); 0 = off. */
+    private val _autoTurnSeconds = MutableStateFlow(0)
+    val autoTurnSeconds: StateFlow<Int> = _autoTurnSeconds.asStateFlow()
+    fun setAutoTurn(seconds: Int) { _autoTurnSeconds.value = seconds.coerceIn(0, 600) }
+
+    // =====================================================================
+    // NAVIGATION REQUESTS (voice assistant, notifications, cards)
+    // =====================================================================
+
+    private val _nav = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** Destination names (MUSHAF, PRAYER_ADHKAR...) or overlay screens (journey, camera, khatmat, ask, topics). */
+    val navRequests: kotlinx.coroutines.flow.SharedFlow<String> = _nav
+
+    fun navigate(target: String) { _nav.tryEmit(target) }
+
+    // =====================================================================
+    // SMART KHATMAT (reading / listening / hifz, auto-tracked)
+    // =====================================================================
+
+    val khatmat: StateFlow<List<com.example.data.khatmah.Khatmah>> = khatmahStore.all
+    val khatmahJustFinished: StateFlow<com.example.data.khatmah.Khatmah?> = khatmahStore.justFinished
+
+    fun createKhatmah(title: String, kind: com.example.data.khatmah.KhatmahKind, days: Int) {
+        val k = khatmahStore.create(title.trim().take(80), kind, days)
+        _statusBannerMessage.value = "بدأت «${k.title}» — كل صفحة ${if (kind == com.example.data.khatmah.KhatmahKind.LISTENING) "تسمعها" else if (kind == com.example.data.khatmah.KhatmahKind.HIFZ) "تحفظها" else "تقرؤها"} تُحسب تلقائياً"
+    }
+
+    fun deleteKhatmah(id: String) = khatmahStore.delete(id)
+    fun advanceKhatmah(id: String, pages: Int) = khatmahStore.advance(id, pages)
+    fun extendKhatmah(id: String, newTargetDay: Long) = khatmahStore.setTargetDay(id, newTargetDay)
+    fun consumeKhatmahFinished() = khatmahStore.consumeFinished()
+    fun khatmahHistory() = khatmahStore.history()
+
+    private var readingPage = 0
+    private var readingPageSince = 0L
+
+    /** A page counts toward the reading khatmah after the reader stays on it for a few seconds. */
+    private fun noteReadingPage(page: Int) {
+        val now = System.currentTimeMillis()
+        if (page == readingPage) {
+            if (now - readingPageSince >= READ_DWELL_MS) khatmahStore.record(com.example.data.khatmah.KhatmahKind.READING, page)
+            return
+        }
+        if (readingPage > 0 && now - readingPageSince >= READ_DWELL_MS) {
+            khatmahStore.record(com.example.data.khatmah.KhatmahKind.READING, readingPage)
+        }
+        readingPage = page
+        readingPageSince = now
+    }
+
+    // =====================================================================
+    // VOICE ASSISTANT
+    // =====================================================================
+
+    data class VoiceState(
+        val listening: Boolean = false,
+        val thinking: Boolean = false,
+        val partial: String = "",
+        val heard: String = "",
+        val reply: String = "",
+        val level: Float = 0f,
+        val continuous: Boolean = false
+    )
+
+    private val _voice = MutableStateFlow(VoiceState())
+    val voice: StateFlow<VoiceState> = _voice.asStateFlow()
+    private var voiceOpen = false
+
+    private val voiceParser by lazy {
+        com.example.domain.VoiceCommandParser(
+            QuranStaticCatalog.allSurahs.associate { it.number to it.nameArabic },
+            QuranStaticCatalog.worldReciters.associate { it.id to it.nameArabic }
+        )
+    }
+
+    fun openVoiceAssistant() {
+        voiceOpen = true
+        _voice.value = _voice.value.copy(reply = "", heard = "", partial = "")
+        startVoiceListening()
+    }
+
+    fun closeVoiceAssistant() {
+        voiceOpen = false
+        voiceSpeech.stop()
+        speaker.stop()
+        _voice.value = _voice.value.copy(listening = false, thinking = false, partial = "", level = 0f)
+    }
+
+    fun setVoiceContinuous(on: Boolean) { _voice.value = _voice.value.copy(continuous = on) }
+
+    fun startVoiceListening() {
+        speaker.stop()
+        // Lower the recitation so the microphone hears the user.
+        if (isPlaying.value) player.pause()
+        _voice.value = _voice.value.copy(listening = true, partial = "", level = 0f)
+        voiceSpeech.start(
+            onPartial = { t -> _voice.value = _voice.value.copy(partial = t) },
+            onFinal = { t ->
+                _voice.value = _voice.value.copy(listening = false, partial = "", level = 0f)
+                if (t.isBlank()) sayReply("لم أسمع شيئاً، اضغط الميكروفون وتكلم") else handleVoiceText(t)
+            },
+            onError = { msg ->
+                _voice.value = _voice.value.copy(listening = false, level = 0f, reply = msg)
+            },
+            onLevel = { lvl -> _voice.value = _voice.value.copy(level = lvl) }
+        )
+    }
+
+    fun stopVoiceListening() {
+        voiceSpeech.stop()
+        _voice.value = _voice.value.copy(listening = false, level = 0f)
+    }
+
+    /** Also used by the typed fallback field. */
+    fun handleVoiceText(text: String) {
+        _voice.value = _voice.value.copy(heard = text, thinking = true, reply = "")
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val reply = runCatching { executeVoice(voiceParser.parse(text)) }.getOrElse { it.localizedMessage ?: "حدث خطأ" }
+            sayReply(reply)
+        }
+    }
+
+    private fun sayReply(reply: String) {
+        _voice.value = _voice.value.copy(thinking = false, reply = reply)
+        speaker.speak(reply) {
+            if (voiceOpen && _voice.value.continuous && !isPlaying.value) startVoiceListening()
+        }
+    }
+
+    private fun surahName(n: Int) = surahMeta(n).nameArabic
+
+    private suspend fun executeVoice(cmd: com.example.domain.VoiceCommand): String {
+        return when (cmd) {
+            is com.example.domain.VoiceCommand.PlaySurah -> {
+                cmd.reciterId?.let { id -> QuranStaticCatalog.worldReciters.firstOrNull { it.id == id }?.let(::selectReciter) }
+                val meta = surahMeta(cmd.surah)
+                selectSurah(meta, cmd.fromAyah)
+                val verses = store.surah(cmd.surah)
+                val s = prefs.current
+                val start = ((cmd.fromAyah ?: 1) - 1).coerceIn(0, (verses.size - 1).coerceAtLeast(0))
+                player.play(audioFor(verses), start, s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value)
+                navigate("MUSHAF")
+                val reciter = QuranStaticCatalog.worldReciters.firstOrNull { it.id == prefs.current.reciterId }?.nameArabic.orEmpty()
+                "أبشر، أشغّل سورة ${meta.nameArabic}${cmd.fromAyah?.let { " من الآية $it" }.orEmpty()} بصوت الشيخ $reciter"
+            }
+            is com.example.domain.VoiceCommand.OpenSurah -> {
+                openAyah(cmd.surah, cmd.ayah ?: 1)
+                navigate("MUSHAF")
+                "فتحت سورة ${surahName(cmd.surah)}${cmd.ayah?.let { "، الآية $it" }.orEmpty()}"
+            }
+            is com.example.domain.VoiceCommand.OpenPage -> {
+                openPage(cmd.page); navigate("MUSHAF")
+                "فتحت الصفحة ${cmd.page}"
+            }
+            is com.example.domain.VoiceCommand.OpenJuz -> {
+                val page = com.example.data.stats.ReadingStats.JUZ_START_PAGES.getOrNull(cmd.juz - 1) ?: 1
+                openPage(page); navigate("MUSHAF")
+                "فتحت الجزء ${cmd.juz}، صفحة $page"
+            }
+            com.example.domain.VoiceCommand.WhereDidIStop -> {
+                val st = prefs.current
+                "وقفت عند سورة ${surahName(st.lastSurah)}، الآية ${st.lastAyah}، صفحة ${st.lastPage}. قل «كمّل القراءة» لأفتحها لك"
+            }
+            com.example.domain.VoiceCommand.ContinueReading -> {
+                val st = prefs.current
+                openAyah(st.lastSurah, st.lastAyah); navigate("MUSHAF")
+                "تفضل، نكمل من سورة ${surahName(st.lastSurah)} الآية ${st.lastAyah}"
+            }
+            com.example.domain.VoiceCommand.NextPrayer -> nextPrayerSentence()
+            com.example.domain.VoiceCommand.Pause -> { player.pause(); "أوقفت التلاوة مؤقتاً" }
+            com.example.domain.VoiceCommand.Resume -> { player.resume(); "نكمل التلاوة" }
+            com.example.domain.VoiceCommand.Stop -> { player.stop(); "أوقفت التلاوة" }
+            is com.example.domain.VoiceCommand.SleepTimer -> { player.setSleepTimer(cmd.minutes); "تمام، التلاوة ستتوقف بهدوء بعد ${cmd.minutes} دقيقة" }
+            com.example.domain.VoiceCommand.TafsirCurrent -> {
+                val st = prefs.current
+                val t = tafsirFor(st.lastSurah, st.lastAyah)
+                if (t.isNullOrBlank()) "التفسير غير محمّل لهذه السورة، اتصل بالإنترنت مرة واحدة"
+                else "تفسير الآية ${st.lastAyah} من سورة ${surahName(st.lastSurah)}: $t"
+            }
+            is com.example.domain.VoiceCommand.Adhkar -> { navigate("PRAYER_ADHKAR"); if (cmd.evening) "فتحت أذكار المساء، حصّن نفسك" else "فتحت أذكار الصباح، صباحك ذكر" }
+            com.example.domain.VoiceCommand.Qibla -> { navigate("PRAYER_ADHKAR"); "فتحت بوصلة القبلة، ضع الموبايل مستوياً" }
+            com.example.domain.VoiceCommand.HijriDate -> _prayerDay.value?.let { "اليوم ${it.hijri.day} ${it.hijri.monthNameArabic} سنة ${it.hijri.year} هجرية" }
+                ?: "حدّد موقعك أولاً لأحسب التاريخ"
+            is com.example.domain.VoiceCommand.SearchMeaning -> {
+                askTheMushaf("ما الآيات التي تتحدث عن ${cmd.query}؟")
+                navigate("ask")
+                "أبحث لك عن آيات عن ${cmd.query}"
+            }
+            is com.example.domain.VoiceCommand.SetReciter -> {
+                val r = QuranStaticCatalog.worldReciters.first { it.id == cmd.reciterId }
+                selectReciter(r)
+                "اخترت الشيخ ${r.nameArabic}. قل مثلاً «شغّل سورة الملك»"
+            }
+            com.example.domain.VoiceCommand.SurahJourney -> { navigate("journey"); "تعال نبدأ رحلة مع سورة ${_selectedSurah.value.nameArabic}" }
+            com.example.domain.VoiceCommand.CameraMushaf -> { navigate("camera"); "وجّه الكاميرا على صفحة المصحف" }
+            is com.example.domain.VoiceCommand.Unknown -> interpretWithAi(cmd.text)
+        }
+    }
+
+    private fun nextPrayerSentence(): String {
+        val day = _prayerDay.value ?: return "حدّد موقعك من شاشة الصلاة أولاً"
+        val now = System.currentTimeMillis()
+        val next = com.example.domain.Prayer.entries.firstOrNull { it.isObligatory && day.today.epochMillis(it) > now }
+        val (p, at, label) = if (next != null) Triple(next, day.today.epochMillis(next), day.today.formatted(next))
+        else Triple(com.example.domain.Prayer.FAJR, day.tomorrow.epochMillis(com.example.domain.Prayer.FAJR), day.tomorrow.formatted(com.example.domain.Prayer.FAJR))
+        val mins = ((at - now) / 60_000L).toInt()
+        val left = if (mins >= 60) "${mins / 60} ساعة و${mins % 60} دقيقة" else "$mins دقيقة"
+        return "الصلاة القادمة ${p.arabicName} الساعة $label، باقي $left"
+    }
+
+    /** Free-form request: the AI picks an app action or answers briefly. */
+    private suspend fun interpretWithAi(text: String): String {
+        val prompt = """
+            أنت المساعد الصوتي لتطبيق مصحف. طلب المستخدم (بالعامية أو الفصحى): "$text"
+            إن كان الطلب أمراً للتطبيق فأعد {"action": "...", ...} حيث action واحد من:
+            play_surah (surah رقم، ayah اختياري)، open_surah (surah, ayah)، open_page (page)، next_prayer، stop، pause، resume، sleep (minutes)، ask (question).
+            وإن كان سؤالاً دينياً أو عن القرآن فأعد {"action":"answer","answer":"إجابة قصيرة جداً (جملتين) مناسبة للنطق"}.
+            لا تفتِ في المسائل الخلافية، ولا تخترع آيات. أعد JSON فقط.
+        """.trimIndent()
+        return when (val r = com.example.data.ai.AiTasks.runJson(app, prompt, timeoutMs = 45_000L)) {
+            com.example.data.ai.AiTasks.Outcome.NoKey ->
+                "لم أفهم الطلب. جرّب مثلاً: «شغّل سورة الكهف بصوت المنشاوي» أو «فين وقفت». ولأسئلة أوسع أضف مفتاح Gemini في المساعد."
+            is com.example.data.ai.AiTasks.Outcome.Failed -> "لم أفهم الطلب، جرّب صياغة أقصر"
+            is com.example.data.ai.AiTasks.Outcome.Ok -> {
+                val j = r.json
+                val surah = j.optInt("surah", 0)
+                when (j.optString("action")) {
+                    "play_surah" -> if (surah in 1..114) executeVoice(com.example.domain.VoiceCommand.PlaySurah(surah, null, j.optInt("ayah", 0).takeIf { it > 0 })) else "لم أحدد السورة"
+                    "open_surah" -> if (surah in 1..114) executeVoice(com.example.domain.VoiceCommand.OpenSurah(surah, j.optInt("ayah", 0).takeIf { it > 0 })) else "لم أحدد السورة"
+                    "open_page" -> executeVoice(com.example.domain.VoiceCommand.OpenPage(j.optInt("page", 1).coerceIn(1, 604)))
+                    "next_prayer" -> nextPrayerSentence()
+                    "stop" -> executeVoice(com.example.domain.VoiceCommand.Stop)
+                    "pause" -> executeVoice(com.example.domain.VoiceCommand.Pause)
+                    "resume" -> executeVoice(com.example.domain.VoiceCommand.Resume)
+                    "sleep" -> executeVoice(com.example.domain.VoiceCommand.SleepTimer(j.optInt("minutes", 15).coerceIn(1, 180)))
+                    "ask" -> { askTheMushaf(j.optString("question", text)); navigate("ask"); "أبحث لك في القرآن" }
+                    else -> j.optString("answer").ifBlank { "لم أفهم الطلب، جرّب صياغة أخرى" }
+                }
+            }
+        }
+    }
+
+    // =====================================================================
+    // ASK THE MUSHAF
+    // =====================================================================
+
+    data class AskAyah(val verse: QuranVerse, val point: String, val tafsir: String?)
+
+    sealed interface AskState {
+        data object Idle : AskState
+        data class Loading(val question: String) : AskState
+        data object NoKey : AskState
+        data class Ready(val question: String, val answer: String, val ayat: List<AskAyah>, val note: String) : AskState
+        data class Error(val message: String) : AskState
+    }
+
+    private val _ask = MutableStateFlow<AskState>(AskState.Idle)
+    val ask: StateFlow<AskState> = _ask.asStateFlow()
+    private var askJob: Job? = null
+
+    fun askTheMushaf(question: String) {
+        if (question.isBlank()) return
+        askJob?.cancel()
+        askJob = viewModelScope.launch {
+            _ask.value = AskState.Loading(question)
+            store.ensureLoaded()
+            val prompt = """
+                سؤال المستخدم: "$question"
+                أجب من القرآن الكريم أولاً. أعد JSON فقط:
+                {"answer":"خلاصة الإجابة في فقرة واضحة، تعتمد على الآيات وتذكر أقوال العلماء المشهورة باختصار إن وُجد خلاف",
+                 "ayat":[{"surah":رقم,"ayah":رقم,"point":"وجه الدلالة من الآية في جملة"}],
+                 "note":"المصادر التفسيرية المعتمدة (مثل الطبري، ابن كثير، السعدي) وتنبيه بالرجوع لأهل العلم في الفتوى"}
+                من ٣ إلى ٨ آيات، وتأكد تماماً من أرقام السور والآيات.
+            """.trimIndent()
+            _ask.value = when (val r = com.example.data.ai.AiTasks.runJson(app, prompt)) {
+                com.example.data.ai.AiTasks.Outcome.NoKey -> AskState.NoKey
+                is com.example.data.ai.AiTasks.Outcome.Failed -> AskState.Error(r.message)
+                is com.example.data.ai.AiTasks.Outcome.Ok -> {
+                    val arr = r.json.optJSONArray("ayat")
+                    val ayat = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                        val o = arr!!.optJSONObject(i) ?: return@mapNotNull null
+                        val v = store.verse(o.optInt("surah"), o.optInt("ayah")) ?: return@mapNotNull null
+                        AskAyah(v, o.optString("point"), runCatching { tafsirFor(v.surah, v.ayah) }.getOrNull())
+                    }.distinctBy { it.verse.globalNumber }
+                    AskState.Ready(question, r.json.optString("answer"), ayat, r.json.optString("note"))
+                }
+            }
+        }
+    }
+
+    fun clearAsk() { askJob?.cancel(); _ask.value = AskState.Idle }
+
+    // =====================================================================
+    // SURAH JOURNEY (story, causes of revelation, places, people, themes)
+    // =====================================================================
+
+    sealed interface JourneyState {
+        data object Loading : JourneyState
+        data object NoKey : JourneyState
+        data class Ready(val journey: com.example.domain.SurahJourney) : JourneyState
+        data class Error(val message: String) : JourneyState
+    }
+
+    private fun journeyFile(surah: Int) = java.io.File(java.io.File(app.filesDir, "journeys"), "$surah.json")
+
+    suspend fun loadJourney(surah: Int, refresh: Boolean = false): JourneyState {
+        val file = journeyFile(surah)
+        if (!refresh && file.exists()) {
+            runCatching { com.example.domain.SurahJourney.parse(surah, org.json.JSONObject(file.readText())) }.getOrNull()?.let { return JourneyState.Ready(it) }
+        }
+        val meta = surahMeta(surah)
+        val places = com.example.domain.QuranPlaces.all.joinToString("، ") { it.name }
+        val prompt = """
+            اصنع "رحلة تفاعلية" مع سورة ${meta.nameArabic} (رقم $surah، ${meta.revelationType}، ${meta.ayahCount} آية) لقارئ عربي.
+            أعد JSON فقط بهذه المفاتيح:
+            "nameMeaning": سبب التسمية في جملة،
+            "overview": مقدمة مشوقة عن السورة وجوها العام (٣-٤ جمل)،
+            "context": ظروف النزول والمرحلة في السيرة (جملتان)،
+            "asbab": مصفوفة [{"ayat":"مثل 1-5","story":"سبب النزول باختصار","source":"المصدر مثل: صحيح البخاري أو أسباب النزول للواحدي"}] — الصحيح أو المشهور فقط، ومصفوفة فارغة إن لم يثبت شيء،
+            "themes": مصفوفة محاور السورة مرتبة [{"title":"عنوان قصير","from":رقم أول آية,"to":رقم آخر آية,"summary":"جملة"}] تغطي السورة كلها بلا تداخل،
+            "places": مصفوفة [{"name":"اسم المكان","note":"ما ورد فيه"}] — اختر الاسم حرفياً من هذه القائمة متى أمكن: $places،
+            "people": مصفوفة الشخصيات والأقوام [{"name":"","role":"دوره في السورة","ayat":"أرقام الآيات"}]،
+            "lessons": مصفوفة ٣-٥ دروس عملية قصيرة،
+            "virtues": مصفوفة [{"text":"فضل السورة","source":"المصدر ودرجة الحديث"}] — الثابت فقط.
+            كن دقيقاً ولا تخترع روايات.
+        """.trimIndent()
+        return when (val r = com.example.data.ai.AiTasks.runJson(app, prompt, timeoutMs = 120_000L)) {
+            com.example.data.ai.AiTasks.Outcome.NoKey -> JourneyState.NoKey
+            is com.example.data.ai.AiTasks.Outcome.Failed -> JourneyState.Error(r.message)
+            is com.example.data.ai.AiTasks.Outcome.Ok -> {
+                file.parentFile?.mkdirs()
+                runCatching { file.writeText(r.json.toString()) }
+                JourneyState.Ready(com.example.domain.SurahJourney.parse(surah, r.json))
+            }
+        }
+    }
+
+    // =====================================================================
+    // CAMERA MUSHAF (point the camera at a printed mushaf)
+    // =====================================================================
+
+    data class CameraHit(val verses: List<QuranVerse>, val page: Int?, val tafsir: Map<Int, String?>)
+
+    sealed interface CameraState {
+        data object Idle : CameraState
+        data object Reading : CameraState
+        data object NoKey : CameraState
+        data class Found(val hit: CameraHit) : CameraState
+        data class Error(val message: String) : CameraState
+    }
+
+    private val _camera = MutableStateFlow<CameraState>(CameraState.Idle)
+    val camera: StateFlow<CameraState> = _camera.asStateFlow()
+
+    fun resetCamera() { _camera.value = CameraState.Idle }
+
+    fun recognizeMushafPhoto(jpegBase64: String) {
+        if (_camera.value is CameraState.Reading) return
+        _camera.value = CameraState.Reading
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val prompt = """
+                هذه صورة لصفحة أو جزء من مصحف ورقي. حدّد الآيات الظاهرة بوضوح.
+                أعد JSON فقط: {"surah":رقم السورة,"from":رقم أول آية ظاهرة,"to":رقم آخر آية ظاهرة,"page":رقم الصفحة إن ظهر أو 0,
+                "snippets":["٣ إلى ٥ مقاطع كل منها ٤-٦ كلمات متتالية منقولة حرفياً من آيات مختلفة في الصورة"]}
+                إن لم تكن صورة مصحف فأعد {"surah":0}.
+            """.trimIndent()
+            _camera.value = when (val r = com.example.data.ai.AiTasks.runJson(app, prompt, timeoutMs = 60_000L, imageJpegBase64 = jpegBase64)) {
+                com.example.data.ai.AiTasks.Outcome.NoKey -> CameraState.NoKey
+                is com.example.data.ai.AiTasks.Outcome.Failed -> CameraState.Error(r.message)
+                is com.example.data.ai.AiTasks.Outcome.Ok -> {
+                    val j = r.json
+                    // Trust the words we can find in the bundled text over the model's numbers.
+                    val snippetHits = j.optJSONArray("snippets")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { i -> store.search(arr.optString(i), limit = 2).singleOrNull() }
+                    }.orEmpty()
+                    val verses: List<QuranVerse> = when {
+                        snippetHits.isNotEmpty() -> {
+                            val lo = snippetHits.minBy { it.globalNumber }.globalNumber
+                            val hi = snippetHits.maxBy { it.globalNumber }.globalNumber
+                            if (hi - lo <= 40) (lo..hi).mapNotNull { store.verseByGlobal(it) } else snippetHits.sortedBy { it.globalNumber }
+                        }
+                        j.optInt("surah") in 1..114 -> {
+                            val s = j.optInt("surah"); val from = j.optInt("from", 1); val to = j.optInt("to", from)
+                            store.surah(s).filter { it.ayah in minOf(from, to)..maxOf(from, to) }.take(40)
+                        }
+                        j.optInt("page") in 1..604 -> store.page(j.optInt("page"))
+                        else -> emptyList()
+                    }
+                    if (verses.isEmpty()) CameraState.Error("لم أتعرف على آيات في الصورة. قرّب الكاميرا ووضّح الإضاءة وحاول مرة أخرى")
+                    else CameraState.Found(CameraHit(verses, verses.first().page, verses.associate { it.globalNumber to runCatching { tafsirFor(it.surah, it.ayah) }.getOrNull() }))
+                }
+            }
+        }
+    }
+
+    fun playVerses(verses: List<QuranVerse>) {
+        if (verses.isEmpty()) return
+        val s = prefs.current
+        player.play(audioFor(verses), 0, s.ayahRepeatCount, s.playbackSpeed, false)
+    }
+
+    // =====================================================================
+    // TOPIC MAP
+    // =====================================================================
+
+    sealed interface TopicState {
+        data object Idle : TopicState
+        data class Loading(val topic: String) : TopicState
+        data class Ready(val graph: com.example.domain.TopicGraph, val fromAi: Boolean) : TopicState
+        data class Error(val message: String) : TopicState
+    }
+
+    private val _topic = MutableStateFlow<TopicState>(TopicState.Idle)
+    val topic: StateFlow<TopicState> = _topic.asStateFlow()
+    private var topicJob: Job? = null
+
+    fun loadTopic(topic: String) {
+        topicJob?.cancel()
+        topicJob = viewModelScope.launch {
+            _topic.value = TopicState.Loading(topic)
+            store.ensureLoaded()
+            val prompt = """
+                ابنِ خريطة موضوعية قرآنية لموضوع "$topic".
+                أعد JSON فقط: {"branches":[{"title":"فرع فرعي قصير","ayat":[{"surah":رقم,"ayah":رقم}]}],"related":["موضوعات قرآنية قريبة (٤ كلمات أو أقل لكل واحد)"]}
+                ٥ إلى ٧ فروع، ولكل فرع ٢ إلى ٤ آيات دقيقة الأرقام.
+            """.trimIndent()
+            val ai = com.example.data.ai.AiTasks.runJson(app, prompt, timeoutMs = 60_000L)
+            val graph = (ai as? com.example.data.ai.AiTasks.Outcome.Ok)?.json?.let { j ->
+                val arr = j.optJSONArray("branches")
+                val branches = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                    val b = arr!!.optJSONObject(i) ?: return@mapNotNull null
+                    val a = b.optJSONArray("ayat")
+                    val verses = (0 until (a?.length() ?: 0)).mapNotNull { k -> a!!.optJSONObject(k)?.let { store.verse(it.optInt("surah"), it.optInt("ayah")) } }
+                    if (verses.isEmpty()) null else com.example.domain.TopicBranch(b.optString("title"), verses)
+                }
+                val rel = j.optJSONArray("related")
+                if (branches.isEmpty()) null else com.example.domain.TopicGraph(topic, branches, (0 until (rel?.length() ?: 0)).map { rel!!.optString(it) }.filter { it.isNotBlank() })
+            }
+            _topic.value = if (graph != null) TopicState.Ready(graph, true) else {
+                val offline = com.example.domain.QuranTopics.offlineGraph(topic) { q -> store.search(q, limit = 4) }
+                if (offline.branches.isEmpty()) TopicState.Error("لم أجد آيات لهذا الموضوع. أضف مفتاح Gemini لخريطة أذكى")
+                else TopicState.Ready(offline, false)
+            }
+        }
+    }
+
+    // =====================================================================
+    // MORNING AUDIO BRIEFING
+    // =====================================================================
+
+    private val _briefing = MutableStateFlow(false)
+    val briefingPlaying: StateFlow<Boolean> = _briefing.asStateFlow()
+
+    fun stopMorningBriefing() {
+        _briefing.value = false
+        speaker.stop()
+    }
+
+    fun playMorningBriefing() {
+        if (_briefing.value) return
+        _briefing.value = true
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val day = _prayerDay.value
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val greet = if (hour < 12) "صباح الخير والنور" else "مساء الخير"
+            val intro = buildString {
+                append("$greet. ")
+                day?.let { append("اليوم ${it.hijri.day} ${it.hijri.monthNameArabic}. ") }
+                append(nextPrayerSentence()).append(". ")
+                append("آية اليوم، نستمع إليها بصوت الشيخ.")
+            }
+            val ayahNo = com.example.widget.NoorWidgets.ayahOfTheDayNumber(store)
+            val ayah = store.verseByGlobal(ayahNo)
+            val today = com.example.data.khatmah.epochDayOf(System.currentTimeMillis())
+            val wird = khatmahStore.all.value.filter { !it.isFinished }.joinToString("، ") { k ->
+                "${k.title}: ${k.todayTarget(today)} صفحات من صفحة ${k.nextPage}"
+            }
+            val zekr = QuranStaticCatalog.adhkarCatalog.filter { it.category == "أذكار الصباح" }.randomOrNull()
+            val outro = buildString {
+                if (ayah != null) {
+                    tafsirFor(ayah.surah, ayah.ayah)?.let { append("ومعناها باختصار: ${it.take(400)}. ") }
+                }
+                if (zekr != null) append("ذكر اليوم: ${zekr.arabicText.take(300)}. ")
+                append(if (wird.isNotBlank()) "وردك اليوم: $wird. " else "اجعل لك ورداً ولو صفحة واحدة. ")
+                append("بارك الله في يومك.")
+            }
+            speakAwait(intro)
+            if (!_briefing.value) return@launch
+            if (ayah != null) {
+                val s = prefs.current
+                player.play(audioFor(listOf(ayah)), 0, 1, s.playbackSpeed, false)
+                delay(1500)
+                // Wait for the recitation to finish (max 3 minutes).
+                var waited = 0
+                while (_briefing.value && (isPlaying.value || nowPlaying.value != null) && waited < 180) { delay(1000); waited++ }
+            }
+            if (!_briefing.value) return@launch
+            speakAwait(outro)
+            _briefing.value = false
+        }
+    }
+
+    private suspend fun speakAwait(text: String) = kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+        speaker.speak(text) { if (cont.isActive) cont.resumeWith(Result.success(Unit)) }
     }
 
     // =====================================================================
@@ -1287,5 +1849,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         super.onCleared()
         speech.stop()
+        voiceSpeech.stop()
+        if (_khushu.value) com.example.util.KhushuMode.apply(app, false)
     }
 }

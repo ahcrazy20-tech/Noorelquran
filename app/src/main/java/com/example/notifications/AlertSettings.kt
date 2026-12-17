@@ -35,7 +35,11 @@ data class AlertSettings(
     /** Suhoor reminder before Fajr during Ramadan. */
     val suhoorReminder: Boolean = true,
     /** Minutes before Fajr for the suhoor reminder. */
-    val suhoorMinutes: Int = 45
+    val suhoorMinutes: Int = 45,
+    /** Daily spoken morning briefing (ayah, dhikr, today's wird). */
+    val briefingEnabled: Boolean = true,
+    val briefingHour: Int = 7,
+    val briefingMinute: Int = 0
 ) {
     companion object {
         const val SOUND_SYSTEM = "system"
@@ -72,6 +76,9 @@ class AlertSettingsStore private constructor(context: Context) {
             putBoolean("fasting", next.fastingReminders)
             putBoolean("suhoor", next.suhoorReminder)
             putInt("suhoor_min", next.suhoorMinutes)
+            putBoolean("briefing", next.briefingEnabled)
+            putInt("briefing_h", next.briefingHour)
+            putInt("briefing_m", next.briefingMinute)
         }.apply()
     }
 
@@ -94,7 +101,10 @@ class AlertSettingsStore private constructor(context: Context) {
             iqamaMinutes = prefs.getInt("iqama", d.iqamaMinutes),
             fastingReminders = prefs.getBoolean("fasting", d.fastingReminders),
             suhoorReminder = prefs.getBoolean("suhoor", d.suhoorReminder),
-            suhoorMinutes = prefs.getInt("suhoor_min", d.suhoorMinutes)
+            suhoorMinutes = prefs.getInt("suhoor_min", d.suhoorMinutes),
+            briefingEnabled = prefs.getBoolean("briefing", d.briefingEnabled),
+            briefingHour = prefs.getInt("briefing_h", d.briefingHour),
+            briefingMinute = prefs.getInt("briefing_m", d.briefingMinute)
         )
     }
 

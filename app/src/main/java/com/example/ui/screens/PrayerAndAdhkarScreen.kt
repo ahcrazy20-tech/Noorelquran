@@ -192,6 +192,24 @@ fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit
             item { OccasionsCard(prayerDay, settings.hijriAdjustment, palette) }
         }
 
+        // ---------- Morning briefing ----------
+        item {
+            val playing by viewModel.briefingPlaying.collectAsState()
+            NoorCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("☀️ النشرة الصباحية الصوتية", style = MaterialTheme.typography.titleSmall, color = palette.accent)
+                        Text("آية اليوم بصوت القارئ، ومعناها، وذكر، وورد ختمتك، والصلاة القادمة. اسمعها وانت بتلبس.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    }
+                    Button(
+                        onClick = { if (playing) viewModel.stopMorningBriefing() else viewModel.playMorningBriefing() },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),
+                        modifier = Modifier.testTag("briefing_play")
+                    ) { Text(if (playing) "إيقاف" else "استمع") }
+                }
+            }
+        }
+
         // ---------- Sebha ----------
         item { SebhaCard(count = counters["sebha"] ?: 0, palette = palette, onCount = { viewModel.setCounter("sebha", it) }) }
 

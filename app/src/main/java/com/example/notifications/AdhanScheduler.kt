@@ -30,10 +30,11 @@ object AdhanScheduler {
     private const val KIND_ADHKAR = "adhkar"
     private const val KIND_RESCHEDULE = "reschedule"
     private const val KIND_PRE = "pre"
+    private const val KIND_BRIEFING = "briefing"
     private const val EXTRA_FAJR = "is_fajr"
 
     private val allRequestCodes: List<Int> =
-        (0..19).toList() + (100..119).toList() + (200..209).toList() + (300..339).toList() + (210..215).toList() + listOf(999)
+        (0..19).toList() + (100..119).toList() + (200..209).toList() + (300..339).toList() + (210..219).toList() + listOf(999)
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -118,6 +119,16 @@ object AdhanScheduler {
                         "«تسحّروا فإن في السحور بركة» متفق عليه — الفجر ${times.formatted(Prayer.FAJR)}")
                 }
             }
+            if (alerts.briefingEnabled) {
+                val at = Calendar.getInstance(tz).apply {
+                    timeInMillis = cal.timeInMillis
+                    set(Calendar.HOUR_OF_DAY, alerts.briefingHour); set(Calendar.MINUTE, alerts.briefingMinute); set(Calendar.SECOND, 0)
+                }.timeInMillis
+                if (at > now) {
+                    schedule(app, am, 216 + dayOffset, at, KIND_BRIEFING, "نشرتك الصباحية جاهزة ☀️",
+                        "اضغط لتسمع آية اليوم وذكر الصباح وورد ختمتك بالصوت")
+                }
+            }
             if (settings.dailyWirdReminder) {
                 val wird = times.epochMillis(Prayer.ISHA) + 45 * 60_000L
                 if (wird > now) {
@@ -174,6 +185,14 @@ object AdhanScheduler {
                 val started = AdhanPlayerService.start(context, title, body, intent.getBooleanExtra(EXTRA_FAJR, false))
                 if (!started) NoorNotifications.post(context, 1000 + intent.getIntExtra(EXTRA_ID, 0), title, body, isPrayer = true)
             }
+            KIND_BRIEFING -> NoorNotifications.post(
+                context,
+                1000 + intent.getIntExtra(EXTRA_ID, 0),
+                intent.getStringExtra(EXTRA_TITLE).orEmpty(),
+                intent.getStringExtra(EXTRA_BODY).orEmpty(),
+                isPrayer = false,
+                openTab = "briefing"
+            )
             KIND_ADHKAR, KIND_PRE -> NoorNotifications.post(
                 context,
                 1000 + intent.getIntExtra(EXTRA_ID, 0),

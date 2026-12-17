@@ -62,6 +62,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -131,6 +134,9 @@ fun MushafScreen(
     val scrollRequest by viewModel.scrollToAyah.collectAsState()
     val nowPlaying by viewModel.nowPlaying.collectAsState()
     val bookmarksState by viewModel.bookmarksState.collectAsState()
+    val khushu by viewModel.khushu.collectAsState()
+    val handsFree by viewModel.handsFree.collectAsState()
+    val autoTurn by viewModel.autoTurnSeconds.collectAsState()
     val scope = rememberCoroutineScope()
 
     var showSurahPicker by remember { mutableStateOf(false) }
@@ -181,6 +187,9 @@ fun MushafScreen(
             }
             IconButton(onClick = { showSearch = true }, modifier = Modifier.testTag("quran_search")) {
                 Icon(Icons.Default.Search, contentDescription = "البحث في القرآن", tint = palette.accent)
+            }
+            IconButton(onClick = { viewModel.setKhushu(!khushu) }, modifier = Modifier.testTag("khushu_toggle")) {
+                Icon(Icons.Default.Bedtime, contentDescription = "وضع الخشوع", tint = if (khushu) palette.highlight else palette.accent)
             }
             IconButton(onClick = { showReadingSettings = true }, modifier = Modifier.testTag("reading_settings")) {
                 Icon(Icons.Default.FormatSize, contentDescription = "إعدادات القراءة", tint = palette.accent)
@@ -285,6 +294,18 @@ fun MushafScreen(
                             viewModel.saveReadingPosition(ayah.surahNumber, ayah.numberInSurah)
                         }
                 }
+                HandsFreePageTurner(enabled = handsFree) {
+                    scope.launch { listState.animateScrollBy(listState.layoutInfo.viewportSize.height * 0.8f) }
+                }
+                LaunchedEffect(autoTurn) {
+                    if (autoTurn <= 0) return@LaunchedEffect
+                    // Scroll one screen per [autoTurn] seconds, smoothly.
+                    while (true) {
+                        val step = listState.layoutInfo.viewportSize.height / (autoTurn * 20f)
+                        listState.scrollBy(step.coerceAtLeast(1f))
+                        kotlinx.coroutines.delay(50)
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
@@ -313,6 +334,15 @@ fun MushafScreen(
             }
 
             MushafDisplayMode.PAGE_BY_PAGE -> {
+                // Hands-free: wave over the proximity sensor, or turn automatically every N seconds.
+                HandsFreePageTurner(enabled = handsFree) {
+                    scope.launch { if (pagerState.currentPage < TOTAL_PAGES - 1) pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                }
+                LaunchedEffect(autoTurn, pagerState.settledPage) {
+                    if (autoTurn <= 0) return@LaunchedEffect
+                    kotlinx.coroutines.delay(autoTurn * 1000L)
+                    if (pagerState.currentPage < TOTAL_PAGES - 1) pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                }
                 LaunchedEffect(pagerState) {
                     snapshotFlow { pagerState.settledPage }
                         .distinctUntilChanged()
@@ -832,6 +862,30 @@ private fun ReadingSettingsSheet(viewModel: NoorMainViewModel, palette: NoorPale
                 TajweedLegend(palette, Modifier.padding(top = 4.dp))
             }
             Spacer(modifier = Modifier.height(12.dp))
+            val khushuOn by viewModel.khushu.collectAsState()
+            val handsFreeOn by viewModel.handsFree.collectAsState()
+            val autoTurnSec by viewModel.autoTurnSeconds.collectAsState()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("وضع الخشوع", color = palette.text, style = MaterialTheme.typography.titleSmall)
+                    Text("يكتم كل الإشعارات وقت القراءة (الأذان يفضل شغال) مع إضاءة دافئة والشاشة لا تنطفئ", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = khushuOn, onCheckedChange = viewModel::setKhushu, colors = SwitchDefaults.colors(checkedThumbColor = palette.background, checkedTrackColor = palette.accent))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("تقليب بحركة اليد", color = palette.text, style = MaterialTheme.typography.titleSmall)
+                    Text("مرّر يدك فوق أعلى الشاشة (حساس القرب) فتنقلب الصفحة بدون لمس", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = handsFreeOn, onCheckedChange = viewModel::setHandsFree, colors = SwitchDefaults.colors(checkedThumbColor = palette.background, checkedTrackColor = palette.accent), modifier = Modifier.testTag("hands_free"))
+            }
+            Text("تقليب تلقائي", color = palette.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                listOf(0, 45, 60, 90, 120).forEach { sec ->
+                    ModeChip(if (sec == 0) "إيقاف" else "كل ${arabicNumber(sec)} ث", autoTurnSec == sec, palette) { viewModel.setAutoTurn(sec) }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("إظهار التفسير تحت كل آية", color = palette.text, style = MaterialTheme.typography.titleSmall)
@@ -1115,3 +1169,33 @@ internal fun noorFieldColors(palette: NoorPalette) = OutlinedTextFieldDefaults.c
     focusedPlaceholderColor = palette.textSecondary,
     unfocusedPlaceholderColor = palette.textSecondary.copy(alpha = 0.7f)
 )
+
+
+/** Proximity-sensor "wave" detector: near then far within 1.5 s turns the page. */
+@Composable
+private fun HandsFreePageTurner(enabled: Boolean, onWave: () -> Unit) {
+    val context = LocalContext.current
+    val latest = androidx.compose.runtime.rememberUpdatedState(onWave)
+    androidx.compose.runtime.DisposableEffect(enabled) {
+        if (!enabled) return@DisposableEffect onDispose { }
+        val sm = context.getSystemService(android.hardware.SensorManager::class.java)
+        val sensor = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_PROXIMITY)
+        var nearAt = 0L
+        var lastWave = 0L
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val near = event.values[0] < (sensor?.maximumRange ?: 5f).coerceAtMost(5f)
+                val now = System.currentTimeMillis()
+                if (near) nearAt = now
+                else if (nearAt > 0 && now - nearAt < 1500 && now - lastWave > 1200) {
+                    lastWave = now
+                    nearAt = 0
+                    latest.value()
+                }
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        if (sensor != null) sm.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm?.unregisterListener(listener) }
+    }
+}
