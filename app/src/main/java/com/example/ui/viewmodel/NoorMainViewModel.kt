@@ -1738,7 +1738,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         ArabicText.similarAyat(target.text, all.map { it.text })
             .map { all[it.first] }
             .filterNot { it.surah == surah && it.ayah == ayah }
-            .take(6)
+            .take(10)
     }
 
     // =====================================================================
