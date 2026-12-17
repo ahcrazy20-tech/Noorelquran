@@ -19,7 +19,7 @@ android {
     targetSdk = 36
     // CI builds get an ever-increasing versionCode so in-app updates install over the old version.
     versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 3
-    versionName = "2.3"
+    versionName = "2.4"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -131,6 +131,8 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  // On-device LLM (LiteRT-LM). 0.16.x is the last line built with Kotlin metadata 2.3 (we use Kotlin 2.2).
+  implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
   implementation(libs.play.services.location)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.session)

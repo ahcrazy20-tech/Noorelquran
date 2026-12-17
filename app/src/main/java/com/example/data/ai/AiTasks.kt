@@ -22,15 +22,27 @@ object AiTasks {
 
     fun hasKey(context: Context): Boolean = AiSettingsStore.get(context).current.hasAnyKey
 
+    fun hasAnyEngine(context: Context): Boolean = hasKey(context) || LocalAi.get(context).isReady
+
     suspend fun runJson(context: Context, prompt: String, timeoutMs: Long = 90_000L, imageJpegBase64: String? = null, system: String = SYSTEM): Outcome {
         val settings = AiSettingsStore.get(context).current
+        val local = LocalAi.get(context)
+        // The phone model reads text only; photos always need the cloud.
+        val localUsable = imageJpegBase64 == null && local.isReady
+        val localFirst = localUsable && (local.preferLocal.value || !settings.hasAnyKey || !LocalAi.isOnline(context))
+        val failures = mutableListOf<String>()
+        if (localFirst) {
+            runLocal(local, system, prompt)?.let { return it }
+            failures += "الموديل المحلي: ${local.lastEngineError ?: "لم يرجع نتيجة"}"
+        }
         val attempts = settings.attemptOrder().let { all ->
             if (imageJpegBase64 == null) all
             else all.filter { it.provider == AiProvider.GEMINI } +
                 all.filter { it.provider == AiProvider.GROK && (it.id.contains("vision") || it.id.contains("grok-4")) }
         }
-        if (attempts.isEmpty()) return if (settings.hasAnyKey) Outcome.Failed("لا يوجد موديل يقرأ الصور بمفتاحك: أضف مفتاح Gemini المجاني") else Outcome.NoKey
-        val failures = mutableListOf<String>()
+        if (attempts.isEmpty() && failures.isEmpty()) {
+            return if (settings.hasAnyKey) Outcome.Failed("لا يوجد موديل يقرأ الصور بمفتاحك: أضف مفتاح Gemini المجاني") else Outcome.NoKey
+        }
         val skipped = mutableSetOf<AiProvider>()
         for (model in attempts.take(8)) {
             if (model.provider in skipped) continue
@@ -46,6 +58,20 @@ object AiTasks {
                 if (e is AiCallException && e.skipProvider) skipped += model.provider
             }
         }
+        if (localUsable && !localFirst) runLocal(local, system, prompt)?.let { return it }
         return Outcome.Failed(failures.take(3).joinToString("\n").ifBlank { "تعذر الاتصال بالمساعد" })
     }
+
+    private suspend fun runLocal(local: LocalAi, system: String, prompt: String): Outcome? = try {
+        Outcome.Ok(withTimeout(LOCAL_TIMEOUT_MS) { local.generateJson(system, prompt) })
+    } catch (e: TimeoutCancellationException) {
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w("AiTasks", "local model failed", e)
+        null
+    }
+
+    private const val LOCAL_TIMEOUT_MS = 180_000L
 }

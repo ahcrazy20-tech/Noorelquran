@@ -2,6 +2,7 @@ package com.example.speech
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -29,7 +30,11 @@ class SpeechRecitationManager(private val context: Context) {
             return
         }
         try {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            val offline = !com.example.data.ai.LocalAi.isOnline(context)
+            val onDevice = offline && Build.VERSION.SDK_INT >= 31 &&
+                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+            val recognizer = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            else SpeechRecognizer.createSpeechRecognizer(context)
             speechRecognizer = recognizer
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
@@ -45,8 +50,9 @@ class SpeechRecitationManager(private val context: Context) {
                                 "لم أسمع تلاوة واضحة، اقترب من الميكروفون وحاول مرة أخرى"
                             SpeechRecognizer.ERROR_AUDIO -> "تعذر الوصول إلى الميكروفون"
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "يرجى السماح بصلاحية الميكروفون للتسميع"
-                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                                "التعرف على الصوت يحتاج اتصالاً بالإنترنت على هذا الجهاز"
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, 12, 13 ->
+                                if (offline) "مفيش نت: نزّل حزمة الكلام العربي بدون نت من الإعدادات ← الذكاء الاصطناعي على الجهاز"
+                                else "التعرف على الصوت يحتاج اتصالاً بالإنترنت على هذا الجهاز"
                             else -> "تعذر التعرف على الصوت (رمز $error)، حاول مرة أخرى"
                         }
                     )
@@ -69,6 +75,7 @@ class SpeechRecitationManager(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+                if (offline) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
             recognizer.startListening(intent)
         } catch (e: Exception) {
@@ -84,5 +91,35 @@ class SpeechRecitationManager(private val context: Context) {
         } catch (_: Exception) {
         }
         speechRecognizer = null
+    }
+
+    companion object {
+        /**
+         * Starts the download of the offline Arabic speech pack (Android 13+), or opens the
+         * system voice settings where the user can download it. Returns a hint to show.
+         */
+        fun openOfflineSpeechSetup(context: Context): String {
+            if (Build.VERSION.SDK_INT >= 33 && runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)) {
+                val ok = runCatching {
+                    val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                    recognizer.triggerModelDownload(
+                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
+                    )
+                    recognizer.destroy()
+                }.isSuccess
+                if (ok) return "طلبنا من الجهاز تنزيل حزمة العربية، هتلاقي إشعار بالتقدم. لو ما ظهرش، نزّلها من إعدادات Google ← الكتابة بالصوت ← التعرف بلا إنترنت."
+            }
+            val intents = listOf(
+                Intent("com.google.android.voicesearch.action.OFFLINE_LANGUAGES"),
+                Intent().setClassName("com.google.android.googlequicksearchbox", "com.google.android.voicesearch.greco3.languagepack.InstallActivity"),
+                Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS),
+                Intent(android.provider.Settings.ACTION_SETTINGS)
+            )
+            for (intent in intents) {
+                val opened = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+                if (opened) return "اختار العربية ونزّلها للاستخدام بدون إنترنت (من Google ← الكتابة بالصوت ← التعرف بلا إنترنت)."
+            }
+            return "افتح إعدادات Google ← الكتابة بالصوت ← التعرف بلا إنترنت، ونزّل العربية."
+        }
     }
 }

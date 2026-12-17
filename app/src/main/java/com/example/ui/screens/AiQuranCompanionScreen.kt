@@ -113,9 +113,10 @@ private val QUICK_PROMPTS = listOf(
 fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel: NoorMainViewModel) {
     val palette = LocalNoorPalette.current
     val ai by aiViewModel.aiSettings.collectAsState()
+    val localStatus by aiViewModel.localStatus.collectAsState()
     var showAiSettings by remember { mutableStateOf(false) }
 
-    if (!ai.hasAnyKey) {
+    if (!ai.hasAnyKey && localStatus !is com.example.data.ai.LocalAi.Status.Ready) {
         AiSetupScreen(aiViewModel, palette)
     } else {
         AiChatScreen(aiViewModel, mainViewModel, ai, palette, onOpenSettings = { showAiSettings = true })
@@ -161,6 +162,8 @@ private fun AiSetupScreen(aiViewModel: QuranAiCompanionViewModel, palette: NoorP
                 )
             }
         }
+        LocalAiCard(palette, showSpeech = false)
+        Text("أو استخدم موديلات السحابة الأقوى بمفتاح مجاني:", color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
         AiProvider.entries.forEach { provider -> KeyEditorCard(aiViewModel, provider, palette) }
         HowToGetKey(palette)
     }
@@ -296,7 +299,7 @@ private fun AiChatScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        chosen?.displayName ?: "تلقائي: أفضل موديل متاح",
+                        chosen?.displayName ?: if (ai.hasAnyKey) "تلقائي: أفضل موديل متاح" else aiViewModel.localAi.label,
                         style = MaterialTheme.typography.titleSmall,
                         color = palette.text,
                         maxLines = 1,
@@ -535,6 +538,7 @@ private fun AiSettingsSheet(aiViewModel: QuranAiCompanionViewModel, palette: Noo
                     aiViewModel.selectModel(null)
                 }
             }
+            item { LocalAiCard(palette, showSpeech = false) }
             AiProvider.entries.filter { ai.keyFor(it) != null }.forEach { provider ->
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {

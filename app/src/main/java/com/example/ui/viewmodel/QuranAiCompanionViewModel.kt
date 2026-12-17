@@ -11,6 +11,7 @@ import com.example.data.ai.AiProvider
 import com.example.data.ai.AiSettings
 import com.example.data.ai.AiSettingsStore
 import com.example.data.ai.AiTurn
+import com.example.data.ai.LocalAi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +58,10 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
 
     private val store = AiSettingsStore.get(application)
     val aiSettings: StateFlow<AiSettings> = store.settings
+
+    /** The on-device model (works offline and without a key). */
+    val localAi: LocalAi = LocalAi.get(application)
+    val localStatus: StateFlow<LocalAi.Status> = localAi.status
 
     private val systemPrompt = """
         أنت "نور المرتل"، معلّم قرآني متمكن في التفسير وعلوم القرآن والتجويد والقراءات وتثبيت الحفظ.
@@ -188,10 +193,12 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
         val cleanPrompt = userPrompt.trim()
         if (cleanPrompt.isEmpty() || _isGeneratingChat.value) return
         val attempts = store.current.attemptOrder()
-        if (attempts.isEmpty()) {
+        val localUsable = localAi.isReady
+        if (attempts.isEmpty() && !localUsable) {
             _chatError.value = NO_KEY_MESSAGE
             return
         }
+        val localFirst = localUsable && (localAi.preferLocal.value || attempts.isEmpty() || !LocalAi.isOnline(getApplication()))
         _chatError.value = null
         val history = _messages.value.filter { it.id != "welcome" && it.text.isNotBlank() }.takeLast(24)
             .map { AiTurn(it.isUser, it.text) }
@@ -208,8 +215,34 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
             val failures = mutableListOf<String>()
             val skippedProviders = mutableSetOf<AiProvider>()
             var answered = false
+
+            suspend fun tryLocal(): Boolean {
+                updateMessage(assistantId) { it.copy(text = "", isStreaming = true, modelLabel = localAi.label) }
+                var latest = ""
+                return try {
+                    val text = withTimeout(LOCAL_CHAT_TIMEOUT_MS) {
+                        localAi.generate(localSystemPrompt, localPrompt(history, promptForModel)) { t ->
+                            latest = t
+                            updateMessage(assistantId) { it.copy(text = t) }
+                        }
+                    }.trim()
+                    if (text.isBlank()) { failures += "الموديل المحلي: إجابة فاضية"; false }
+                    else { updateMessage(assistantId) { it.copy(text = text, isStreaming = false) }; true }
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    if (latest.isNotBlank()) { updateMessage(assistantId) { it.copy(text = latest.trim(), isStreaming = false) }; true }
+                    else { failures += "الموديل المحلي: انتهت المهلة"; false }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "local model failed", e)
+                    failures += "الموديل المحلي: ${e.message}"
+                    false
+                }
+            }
+
             try {
-                for (model in attempts) {
+                if (localFirst) answered = tryLocal()
+                if (!answered) for (model in attempts) {
                     if (model.provider in skippedProviders) continue
                     val key = store.current.keyFor(model.provider) ?: continue
                     val label = "${model.provider.arabicName} • ${model.id}"
@@ -244,6 +277,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
                         if (e is AiCallException && e.skipProvider) skippedProviders += model.provider
                     }
                 }
+                if (!answered && localUsable && !localFirst) answered = tryLocal()
                 if (!answered) {
                     _messages.value = _messages.value.filterNot { it.id == assistantId }
                     _chatError.value = "تعذر الحصول على إجابة من كل الموديلات المتاحة:\n" + failures.take(4).joinToString("\n")
@@ -259,6 +293,25 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
                 _isGeneratingChat.value = false
             }
         }
+    }
+
+    private val localSystemPrompt: String
+        get() = systemPrompt + "\n- أنت تعمل الآن على هاتف المستخدم بدون إنترنت: أجب باختصار ووضوح، ولا تذكر آية إلا إذا كنت متأكداً من نصها."
+
+    private fun localPrompt(history: List<AiTurn>, prompt: String): String {
+        val recent = history.takeLast(6)
+        if (recent.isEmpty()) return prompt
+        val past = recent.joinToString("\n") { (if (it.isUser) "المستخدم: " else "المساعد: ") + it.text.take(500) }
+        return "المحادثة السابقة باختصار:\n$past\n\n$prompt"
+    }
+
+    fun downloadLocalModel() = localAi.startDownload()
+    fun pauseLocalDownload() = localAi.pauseDownload()
+    fun deleteLocalModel() = localAi.deleteModel()
+    fun setPreferLocal(value: Boolean) = localAi.setPreferLocal(value)
+    fun setLocalGpu(value: Boolean) = localAi.setUseGpu(value)
+    fun importLocalModel(uri: android.net.Uri, onDone: (String?) -> Unit) {
+        viewModelScope.launch { onDone(localAi.importModel(uri).exceptionOrNull()?.message) }
     }
 
     /** Asks the same question again (for example with another model). */
@@ -278,7 +331,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
 
     fun analyzeAyahStructured(surahName: String, ayahNumber: Int, ayahText: String, tafsir: String? = null) {
         val attempts = store.current.attemptOrder()
-        if (attempts.isEmpty()) {
+        if (attempts.isEmpty() && !localAi.isReady) {
             _insightState.value = AiInsightState.Error(NO_KEY_MESSAGE)
             return
         }
@@ -315,6 +368,18 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
                     if (e is AiCallException && e.skipProvider) skipped += model.provider
                 }
             }
+            if (localAi.isReady) {
+                try {
+                    val json = withTimeout(LOCAL_CHAT_TIMEOUT_MS) { localAi.generateJson(systemPrompt, prompt) }
+                    _insightState.value = AiInsightState.Success(json.toInsight(surahName, ayahNumber, localAi.label))
+                    return@launch
+                } catch (e: CancellationException) {
+                    if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                    failures += "الموديل المحلي: انتهت المهلة"
+                } catch (e: Exception) {
+                    failures += "الموديل المحلي: ${e.message}"
+                }
+            }
             _insightState.value = AiInsightState.Error("تعذر تحليل الآية:\n" + failures.take(4).joinToString("\n"))
         }
     }
@@ -338,6 +403,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
     }
 
     companion object {
-        const val NO_KEY_MESSAGE = "أضف مفتاح Gemini أو Grok من إعدادات المساعد لتفعيله (المفتاح مجاني من Google AI Studio)."
+        const val NO_KEY_MESSAGE = "أضف مفتاح Gemini أو Grok من إعدادات المساعد، أو نزّل الموديل المحلي ليعمل بدون نت وبدون مفتاح."
+        private const val LOCAL_CHAT_TIMEOUT_MS = 240_000L
     }
 }
