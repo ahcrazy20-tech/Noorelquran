@@ -146,6 +146,7 @@ fun SurahJourneyScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.journeyItems(
     j: SurahJourney,
     ayahCount: Int,
