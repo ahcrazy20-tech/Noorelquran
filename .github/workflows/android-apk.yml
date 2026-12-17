@@ -39,7 +39,11 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug
 
+      - name: Smoke tests (data + every screen opens)
+        run: gradle testDebugUnitTest --tests "com.example.smoke.*" --tests "com.example.ExampleRobolectricTest"
+
       - name: Upload NoorAlMurattil APK Artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: NoorAlMurattil-AhmedSoliman-APK
