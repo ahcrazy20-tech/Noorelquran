@@ -45,3 +45,11 @@ val Icons.Filled.Bedtime: ImageVector get() = svgIcon(
     "Filled.Bedtime",
     "M12.34,2.02C6.59,1.82 2,6.42 2,12c0,5.52 4.48,10 10,10c3.71,0 6.93,-2.02 8.66,-5.02C13.15,16.73 8.57,8.55 12.34,2.02z"
 )
+val Icons.Filled.Fullscreen: ImageVector get() = svgIcon(
+    "Filled.Fullscreen",
+    "M7,14H5v5h5v-2H7v-3zM5,10h2V7h3V5H5v5zM17,17h-3v2h5v-5h-2v3zM14,5v2h3v3h2V5h-5z"
+)
+val Icons.Filled.ContentCopy: ImageVector get() = svgIcon(
+    "Filled.ContentCopy",
+    "M16,1H4c-1.1,0 -2,0.9 -2,2v14h2V3h12V1zM19,5H8c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM19,21H8V7h11v14z"
+)

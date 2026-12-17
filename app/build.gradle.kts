@@ -19,7 +19,7 @@ android {
     targetSdk = 36
     // CI builds get an ever-increasing versionCode so in-app updates install over the old version.
     versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 3
-    versionName = "2.4"
+    versionName = "2.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

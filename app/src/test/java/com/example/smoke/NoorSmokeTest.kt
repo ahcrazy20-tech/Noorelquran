@@ -2,6 +2,7 @@ package com.example.smoke
 
 import android.content.Context
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.compose.ui.test.onNodeWithTag
@@ -83,6 +84,11 @@ class NoorSmokeTest {
         }
         compose.onNodeWithTag("nav_mushaf").performClick()
         compose.waitForIdle()
+        // The printed-page mushaf and its index open.
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("mushaf_pager").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("surah_picker").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("index_surah_search").assertExists()
         scenario.close()
     }
 }
