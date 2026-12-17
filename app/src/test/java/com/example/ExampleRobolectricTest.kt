@@ -2,7 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.example.util.QuranAudioAndSpeechManager
+import com.example.domain.ArabicText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34])
 class ExampleRobolectricTest {
 
     @Test
@@ -25,7 +25,7 @@ class ExampleRobolectricTest {
     fun `calculateRecitationAccuracy matches Arabic words ignoring diacritics`() {
         val uthmani = "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ"
         val spoken = "الحمد لله رب العالمين"
-        val score = QuranAudioAndSpeechManager.calculateRecitationAccuracy(uthmani, spoken)
+        val score = ArabicText.matchRecitation(uthmani, spoken).accuracyPercent
         assertTrue(score >= 95)
     }
 }

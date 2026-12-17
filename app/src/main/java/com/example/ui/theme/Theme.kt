@@ -1,62 +1,90 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 
-private val NoorDarkColorScheme = darkColorScheme(
-    primary = GoldPrimary,
-    onPrimary = EmeraldDeep,
-    primaryContainer = EmeraldElevated,
-    onPrimaryContainer = GoldLight,
-    secondary = TealHighlight,
-    onSecondary = EmeraldDeep,
-    secondaryContainer = EmeraldCard,
-    onSecondaryContainer = TextCream,
-    tertiary = GoldAccent,
-    background = EmeraldDeep,
-    onBackground = TextCream,
-    surface = EmeraldSurface,
-    onSurface = TextCream,
-    surfaceVariant = EmeraldCard,
-    onSurfaceVariant = TextSecondarySage,
-    error = CoralError,
-    outline = GoldMuted
-)
+enum class ThemeMode(val arabicName: String) {
+    SYSTEM("تلقائي حسب الجهاز"),
+    EMERALD_NIGHT("ليل زمردي"),
+    PARCHMENT_DAY("نهار رق المصحف"),
+    AMOLED("أسود كامل (AMOLED)"),
+    SEPIA("سيبيا للقراءة")
+}
 
-private val NoorLightColorScheme = lightColorScheme(
-    primary = Color(0xFF0B4F3F),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9EFE8),
-    onPrimaryContainer = Color(0xFF07251E),
-    secondary = Color(0xFFB5891C),
-    onSecondary = Color.White,
-    background = MushafParchment,
-    onBackground = MushafInkDark,
-    surface = Color(0xFFFFFDF7),
-    onSurface = MushafInkDark,
-    surfaceVariant = Color(0xFFF2EAD7),
-    onSurfaceVariant = Color(0xFF4F4634),
-    error = Color(0xFFB3261E),
-    outline = MushafBorderGold
-)
+fun paletteFor(mode: ThemeMode, systemDark: Boolean): NoorPalette = when (mode) {
+    ThemeMode.SYSTEM -> if (systemDark) EmeraldNightPalette else ParchmentDayPalette
+    ThemeMode.EMERALD_NIGHT -> EmeraldNightPalette
+    ThemeMode.PARCHMENT_DAY -> ParchmentDayPalette
+    ThemeMode.AMOLED -> AmoledNightPalette
+    ThemeMode.SEPIA -> SepiaReadingPalette
+}
+
+private fun NoorPalette.toColorScheme() = if (isDark) {
+    darkColorScheme(
+        primary = accent,
+        onPrimary = background,
+        primaryContainer = elevated,
+        onPrimaryContainer = accentLight,
+        secondary = highlight,
+        onSecondary = background,
+        secondaryContainer = card,
+        onSecondaryContainer = text,
+        tertiary = accentSoft,
+        background = background,
+        onBackground = text,
+        surface = surface,
+        onSurface = text,
+        surfaceVariant = card,
+        onSurfaceVariant = textSecondary,
+        surfaceContainer = card,
+        surfaceContainerHigh = elevated,
+        surfaceContainerLow = surface,
+        error = error,
+        outline = accentMuted
+    )
+} else {
+    lightColorScheme(
+        primary = accent,
+        onPrimary = background,
+        primaryContainer = elevated,
+        onPrimaryContainer = accentLight,
+        secondary = highlight,
+        onSecondary = background,
+        secondaryContainer = elevated,
+        onSecondaryContainer = text,
+        tertiary = accentSoft,
+        background = background,
+        onBackground = text,
+        surface = surface,
+        onSurface = text,
+        surfaceVariant = card,
+        onSurfaceVariant = textSecondary,
+        surfaceContainer = card,
+        surfaceContainerHigh = elevated,
+        surfaceContainerLow = surface,
+        error = error,
+        outline = accentMuted
+    )
+}
 
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = true,
+    themeMode: ThemeMode = ThemeMode.EMERALD_NIGHT,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) NoorDarkColorScheme else NoorLightColorScheme
-
-    // Provide RTL layout direction by default for authentic Arabic Quranic UI
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    val palette = paletteFor(themeMode, isSystemInDarkTheme())
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl,
+        LocalNoorPalette provides palette
+    ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = palette.toColorScheme(),
             typography = Typography,
             content = content
         )

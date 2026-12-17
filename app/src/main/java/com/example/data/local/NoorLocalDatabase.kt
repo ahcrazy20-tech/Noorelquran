@@ -122,6 +122,12 @@ interface NoorLocalDao {
     @Query("SELECT * FROM local_khatmah_plans ORDER BY createdAtMillis DESC")
     fun observeKhatmahPlans(): Flow<List<LocalKhatmahEntity>>
 
+    @Query("SELECT * FROM local_khatmah_plans ORDER BY createdAtMillis DESC")
+    suspend fun snapshotKhatmahPlans(): List<LocalKhatmahEntity>
+
+    @Query("SELECT * FROM local_bookmarks ORDER BY createdAtMillis DESC")
+    suspend fun snapshotBookmarks(): List<LocalBookmarkEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertKhatmahPlan(entity: LocalKhatmahEntity)
 
@@ -176,7 +182,7 @@ abstract class NoorLocalDatabase : RoomDatabase() {
                     context.applicationContext,
                     NoorLocalDatabase::class.java,
                     "noor_almurattil_local.db"
-                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
+                ).build().also { INSTANCE = it }
             }
         }
     }

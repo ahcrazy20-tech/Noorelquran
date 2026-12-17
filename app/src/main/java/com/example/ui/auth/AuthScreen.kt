@@ -93,7 +93,7 @@ fun attemptAutoSignIn(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(context.resources.getIdentifier("default_web_client_id", "string", context.packageName))
     } catch (e: Exception) {
         onUnauthenticated()
         return
@@ -134,7 +134,7 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {}
 ) {
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(context.resources.getIdentifier("default_web_client_id", "string", context.packageName))
     } catch (e: Exception) {
         onAuthError("إعدادات Google Sign-In غير مكتملة: default_web_client_id غير موجود")
         return
@@ -225,7 +225,7 @@ fun AuthScreen(
                     .border(1.5.dp, GoldPrimary.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_quran_hero_1794482535087),
+                    painter = painterResource(id = R.drawable.img_quran_hero),
                     contentDescription = "نور المرتل - المصحف والترتيل",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

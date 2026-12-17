@@ -1,7 +1,9 @@
 package com.example.ui.viewmodel
 
 import android.util.Log
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import com.example.util.FirebaseSupport
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
@@ -41,16 +43,25 @@ sealed interface AiInsightState {
     data class Error(val message: String) : AiInsightState
 }
 
-class QuranAiCompanionViewModel : ViewModel() {
+/** Model used by the AI companion (Firebase AI Logic). Change here to upgrade the model. */
+const val QURAN_AI_MODEL = "gemini-3.8-flash"
+
+class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(application) {
+
+    /** The AI companion needs Firebase; builds without it show a friendly explanation instead. */
+    val isAvailable: Boolean = FirebaseSupport.isConfigured(application)
+
 
     private val systemPrompt = """
         أنت "نور المرتل"، عالم ومعلّم قرآني ذكي ومتخصص في علوم القرآن الكريم، التفسير الميسر والتحليلي، أحكام التجويد ومخارج الحروف، القراءات العشر، وتثبيت الحفظ والختمات.
         تحدث بلغة عربية فصيحة، دافئة، واضحة، ومنظمة بالنقاط، مع الاستشهاد بالآيات الكريمة بدقة وذكر اسم السورة ورقم الآية.
+        انسب التفسير إلى مصادره المعتمدة (كالميسر وابن كثير والسعدي)، ولا تنسب إلى القرآن ما ليس فيه.
+        إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح، وفي المسائل الفقهية الخلافية أو الفتاوى الشخصية انصح بالرجوع إلى أهل العلم.
     """.trimIndent()
 
     private val chatModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
+            modelName = QURAN_AI_MODEL,
             systemInstruction = content { text(systemPrompt) }
         )
     }
@@ -71,13 +82,16 @@ class QuranAiCompanionViewModel : ViewModel() {
 
     private val structuredModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
+            modelName = QURAN_AI_MODEL,
+            systemInstruction = content { text(systemPrompt) },
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = structuredInsightSchema
             }
         )
     }
+
+    private val chatSession by lazy { chatModel.startChat() }
 
     private val _messages = MutableStateFlow(
         listOf(
@@ -102,6 +116,10 @@ class QuranAiCompanionViewModel : ViewModel() {
     fun sendChatMessage(userPrompt: String) {
         val cleanPrompt = userPrompt.trim()
         if (cleanPrompt.isEmpty() || _isGeneratingChat.value) return
+        if (!isAvailable) {
+            _chatError.value = UNAVAILABLE_MESSAGE
+            return
+        }
 
         _chatError.value = null
         val userMsg = AiChatMessage(
@@ -123,7 +141,7 @@ class QuranAiCompanionViewModel : ViewModel() {
             val accumulatedText = StringBuilder()
             try {
                 withTimeout(60_000L) {
-                    chatModel.generateContentStream(cleanPrompt).collect { chunk ->
+                    chatSession.sendMessageStream(cleanPrompt).collect { chunk ->
                         val chunkText = chunk.text.orEmpty()
                         accumulatedText.append(chunkText)
                         val updatedText = accumulatedText.toString()
@@ -166,7 +184,12 @@ class QuranAiCompanionViewModel : ViewModel() {
     }
 
     fun analyzeAyahStructured(surahName: String, ayahNumber: Int, ayahText: String) {
-        viewModelScope.launch {
+        if (!isAvailable) {
+            _insightState.value = AiInsightState.Error(UNAVAILABLE_MESSAGE)
+            return
+        }
+        insightJob?.cancel()
+        insightJob =         viewModelScope.launch {
             _insightState.value = AiInsightState.Loading
             val prompt = """
                 قم بتحليل هذه الآية الكريمة تحليلاً قرآنياً شاملاً:
@@ -213,7 +236,14 @@ class QuranAiCompanionViewModel : ViewModel() {
         }
     }
 
+    private var insightJob: kotlinx.coroutines.Job? = null
+
     fun clearInsight() {
         _insightState.value = AiInsightState.Idle
+    }
+
+    companion object {
+        const val UNAVAILABLE_MESSAGE =
+            "المساعد الذكي يحتاج ربط التطبيق بـ Firebase (ملف google-services.json). باقي مزايا التطبيق تعمل بالكامل بدونه."
     }
 }

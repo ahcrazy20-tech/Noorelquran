@@ -1,42 +1,42 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,313 +45,208 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.EmeraldCard
-import com.example.ui.theme.EmeraldDeep
-import com.example.ui.theme.EmeraldElevated
-import com.example.ui.theme.GoldLight
-import com.example.ui.theme.GoldPrimary
-import com.example.ui.theme.TealHighlight
+import com.example.ui.components.MarkdownText
+import com.example.ui.components.NoorCard
+import com.example.ui.components.SectionHeader
+import com.example.ui.theme.AmiriFontFamily
+import com.example.ui.theme.LocalNoorPalette
+import com.example.ui.theme.NoorPalette
 import com.example.ui.viewmodel.AiChatMessage
 import com.example.ui.viewmodel.AiInsightState
+import com.example.ui.viewmodel.NoorMainViewModel
 import com.example.ui.viewmodel.QuranAiCompanionViewModel
 
-@OptIn(ExperimentalLayoutApi::class)
+private val QUICK_PROMPTS = listOf(
+    "ما أحكام النون الساكنة والتنوين؟",
+    "اقترح لي خطة حفظ لجزء عمّ في شهر",
+    "ما فضل سورة الملك؟",
+    "كيف أتدبر القرآن في وقت قصير يومياً؟",
+    "اشرح معنى المد المتصل والمنفصل"
+)
+
 @Composable
-fun AiQuranCompanionScreen(
-    aiViewModel: QuranAiCompanionViewModel
-) {
+fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel: NoorMainViewModel) {
+    val palette = LocalNoorPalette.current
     val messages by aiViewModel.messages.collectAsState()
     val isGenerating by aiViewModel.isGeneratingChat.collectAsState()
     val chatError by aiViewModel.chatError.collectAsState()
     val insightState by aiViewModel.insightState.collectAsState()
+    val surah by mainViewModel.selectedSurah.collectAsState()
+    val settings by mainViewModel.settings.collectAsState()
+    val ayahs by mainViewModel.ayahs.collectAsState()
+    var input by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
 
-    var inputQuestion by remember { mutableStateOf("") }
-
-    val quickPrompts = remember {
-        listOf(
-            "اشرح لي أحكام التجويد في سورة الفاتحة",
-            "ضع لي خطة عملية لحفظ القرآن ومراجعته",
-            "ما الفرق بين التفسير والتدبر؟",
-            "آيات قرآنية تبعث السكينة والطمأنينة في القلب"
-        )
+    if (!aiViewModel.isAvailable) {
+        Box(modifier = Modifier.fillMaxSize().background(palette.background).padding(20.dp), contentAlignment = Alignment.Center) {
+            NoorCard {
+                SectionHeader(title = "المساعد القرآني", subtitle = "غير مفعّل في هذه النسخة", icon = Icons.Default.AutoAwesome)
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(QuranAiCompanionViewModel.UNAVAILABLE_MESSAGE, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+            }
+        }
+        return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 14.dp)
-    ) {
-        Spacer(modifier = Modifier.height(8.dp))
+    val itemCount = messages.size + 2
+    LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(itemCount - 1)
+    }
 
-        // Top Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+    Column(modifier = Modifier.fillMaxSize().background(palette.background).imePadding()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(GoldPrimary.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = null,
-                    tint = GoldPrimary
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = "المعلم والمساعد القرآني الذكي (AI)",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = GoldPrimary
-                )
-                Text(
-                    text = "محادثات فورية للتفسير، أحكام التجويد، المتشابهات، وتدبر الآيات",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Quick Prompt Suggestions
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            quickPrompts.forEach { prompt ->
-                AssistChip(
-                    onClick = { aiViewModel.sendChatMessage(prompt) },
-                    label = { Text(prompt, fontSize = 11.sp) },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = EmeraldCard,
-                        labelColor = GoldLight
-                    )
-                )
-            }
-        }
-
-        // Structured Ayah Insight Card (when triggered from Mushaf or analysis)
-        AnimatedVisibility(visible = insightState !is AiInsightState.Idle) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = EmeraldElevated),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-                    .border(1.5.dp, TealHighlight, RoundedCornerShape(18.dp))
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "بطاقة التدبر والتجويد المعمّق بالذكاء الاصطناعي",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TealHighlight,
-                            fontWeight = FontWeight.Bold
-                        )
-                        IconButton(onClick = { aiViewModel.clearInsight() }) {
-                            Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = GoldLight)
+            item {
+                // Structured insight for an ayah (opened from the mushaf, or the current reading position).
+                when (val state = insightState) {
+                    AiInsightState.Idle -> NoorCard {
+                        SectionHeader(title = "تدبّر آية", subtitle = "اختر أي آية من المصحف واضغط «تدبّر مع المساعد»", icon = Icons.Default.AutoAwesome)
+                        val current = ayahs.firstOrNull { it.numberInSurah == settings.lastAyah && it.surahNumber == settings.lastSurah }
+                        if (current != null) {
+                            AssistChip(
+                                onClick = { aiViewModel.analyzeAyahStructured(surah.nameArabic, current.numberInSurah, current.textUthmani) },
+                                label = { Text("تدبّر آخر آية قرأتها (${surah.nameArabic}: ${current.numberInSurah})") },
+                                colors = AssistChipDefaults.assistChipColors(labelColor = palette.accent),
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
                         }
                     }
-
-                    when (val st = insightState) {
-                        is AiInsightState.Loading -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = TealHighlight,
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text("جارٍ استخراج التدبر وأحكام التجويد للآية الكريمة...", color = GoldLight)
-                            }
+                    AiInsightState.Loading -> NoorCard(highlighted = true) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), color = palette.accent, strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text("يتدبّر المساعد الآية الآن…", color = palette.text)
                         }
-                        is AiInsightState.Error -> {
-                            Text(text = st.message, color = MaterialTheme.colorScheme.error)
-                        }
-                        is AiInsightState.Success -> {
-                            val data = st.insight
-                            Text(
-                                text = data.ayahReference,
-                                color = GoldPrimary,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "• التدبر والمعنى: ${data.coreMeaning}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = GoldLight
-                            )
-                            if (data.tajweedRules.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "• أحكام التجويد المستخرجة:",
-                                    color = TealHighlight,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                                data.tajweedRules.forEach { rule ->
-                                    Text(
-                                        text = "  - $rule",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = GoldLight
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "• العمل بالآية: ${data.practicalAction}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = GoldLight
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "• نصيحة التثبيت والحفظ: ${data.memorizationTip}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = GoldPrimary
-                            )
-                        }
-                        AiInsightState.Idle -> {}
+                    }
+                    is AiInsightState.Error -> NoorCard {
+                        Text(state.message, color = palette.error)
+                        IconButton(onClick = aiViewModel::clearInsight) { Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = palette.textSecondary) }
+                    }
+                    is AiInsightState.Success -> InsightCard(state, palette, onClose = aiViewModel::clearInsight)
+                }
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(QUICK_PROMPTS) { prompt ->
+                        AssistChip(
+                            onClick = { if (!isGenerating) aiViewModel.sendChatMessage(prompt) },
+                            label = { Text(prompt, style = MaterialTheme.typography.labelMedium) },
+                            colors = AssistChipDefaults.assistChipColors(labelColor = palette.accent)
+                        )
                     }
                 }
             }
+            items(messages, key = { it.id }) { message -> ChatBubble(message, palette) }
         }
 
-        // Chat Messages List
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("ai_chat_messages_list"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 10.dp)
-        ) {
-            items(messages, key = { it.id }) { message ->
-                AiChatBubble(message = message)
-            }
+        chatError?.let {
+            Text(it, color = palette.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
         }
-
-        if (!chatError.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            ) {
-                Text(
-                    text = chatError!!,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(10.dp)
-                )
-            }
+        Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp).padding(start = 6.dp)) {
+            Icon(Icons.Default.Info, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(14.dp).padding(top = 2.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                "إجابات المساعد للاستئناس وقد تخطئ؛ ارجع للتفاسير المعتمدة ولأهل العلم في الفتوى.",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary
+            )
         }
-
-        // Bottom Input Bar
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedTextField(
-                value = inputQuestion,
-                onValueChange = { inputQuestion = it },
-                placeholder = { Text("اسأل عن تفسير آية، حكم تجويد، أو خطة حفظ...") },
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("ai_question_input")
+                value = input,
+                onValueChange = { input = it.take(1000) },
+                placeholder = { Text("اسأل عن آية، حكم تجويد، أو خطة حفظ…") },
+                maxLines = 4,
+                colors = noorFieldColors(palette),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.weight(1f).testTag("ai_input")
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             IconButton(
                 onClick = {
-                    val q = inputQuestion
-                    inputQuestion = ""
-                    aiViewModel.sendChatMessage(q)
+                    if (input.isNotBlank() && !isGenerating) {
+                        aiViewModel.sendChatMessage(input)
+                        input = ""
+                    }
                 },
-                enabled = inputQuestion.isNotBlank() && !isGenerating,
+                enabled = input.isNotBlank() && !isGenerating,
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (inputQuestion.isNotBlank() && !isGenerating) GoldPrimary else EmeraldCard)
-                    .testTag("send_ai_question_button")
+                    .background(if (input.isNotBlank() && !isGenerating) palette.accent else palette.accent.copy(alpha = 0.3f))
+                    .testTag("ai_send")
             ) {
-                if (isGenerating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = GoldPrimary,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "إرسال السؤال",
-                        tint = if (inputQuestion.isNotBlank()) EmeraldDeep else GoldLight
-                    )
-                }
+                if (isGenerating) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = palette.background, strokeWidth = 2.dp)
+                else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "إرسال", tint = palette.background)
             }
         }
     }
 }
 
 @Composable
-private fun AiChatBubble(message: AiChatMessage) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (message.isUser) Arrangement.Start else Arrangement.End
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = if (message.isUser) GoldPrimary else EmeraldCard
-            ),
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (message.isUser) 4.dp else 18.dp,
-                bottomEnd = if (message.isUser) 18.dp else 4.dp
-            ),
+private fun ChatBubble(message: AiChatMessage, palette: NoorPalette) {
+    val shape = if (message.isUser) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (message.isUser) Arrangement.Start else Arrangement.End) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .border(
-                    width = 1.dp,
-                    color = if (message.isUser) GoldPrimary else GoldPrimary.copy(alpha = 0.3f),
-                    shape = RoundedCornerShape(18.dp)
-                )
+                .widthIn(max = 320.dp)
+                .clip(shape)
+                .background(if (message.isUser) palette.accent.copy(alpha = 0.18f) else palette.card)
+                .border(1.dp, palette.accent.copy(alpha = if (message.isUser) 0.35f else 0.12f), shape)
+                .padding(12.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text(
-                    text = if (message.isUser) "أنت" else "المعلم القرآني الذكي • نور المرتل",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (message.isUser) EmeraldDeep.copy(alpha = 0.75f) else GoldPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = message.text.ifBlank { "جارٍ كتابة الإجابة..." },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (message.isUser) EmeraldDeep else GoldLight
-                )
+            if (message.isUser) {
+                Text(message.text, color = palette.text, style = MaterialTheme.typography.bodyLarge)
+            } else if (message.text.isBlank() && message.isStreaming) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = palette.accent, strokeWidth = 2.dp)
+            } else {
+                MarkdownText(markdown = message.text, color = palette.text)
             }
         }
     }
+}
+
+@Composable
+private fun InsightCard(state: AiInsightState.Success, palette: NoorPalette, onClose: () -> Unit) {
+    val insight = state.insight
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.verticalGradient(listOf(palette.elevated, palette.card)))
+            .border(1.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.accent)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(insight.ayahReference, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 19.sp, color = palette.accent, modifier = Modifier.weight(1f))
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = palette.textSecondary) }
+        }
+        InsightSection("المعنى الإجمالي", insight.coreMeaning, palette)
+        if (insight.tajweedRules.isNotEmpty()) {
+            InsightSection("أحكام التجويد", insight.tajweedRules.joinToString("\n") { "• $it" }, palette)
+        }
+        InsightSection("عمل تطبيقي اليوم", insight.practicalAction, palette)
+        InsightSection("نصيحة للحفظ", insight.memorizationTip, palette)
+    }
+}
+
+@Composable
+private fun InsightSection(title: String, body: String, palette: NoorPalette) {
+    if (body.isBlank()) return
+    Text(title, style = MaterialTheme.typography.titleSmall, color = palette.accentLight, modifier = Modifier.padding(top = 10.dp))
+    Text(body, style = MaterialTheme.typography.bodyMedium, color = palette.text)
 }

@@ -1,38 +1,29 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,331 +32,212 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.data.local.NoorLocalDatabase
-import com.example.data.remote.QuranAndPrayerService
-import com.example.data.repository.NoorFirestoreRepository
+import com.example.data.local.QuranStaticCatalog
+import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.arabicNumber
 import com.example.ui.screens.AiQuranCompanionScreen
 import com.example.ui.screens.DedicationDuaScreen
 import com.example.ui.screens.MushafScreen
 import com.example.ui.screens.PrayerAndAdhkarScreen
 import com.example.ui.screens.RecitersAndDownloadsScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TarteelAndKhatmahScreen
 import com.example.ui.theme.AmiriFontFamily
-import com.example.ui.theme.EmeraldCard
-import com.example.ui.theme.EmeraldDeep
-import com.example.ui.theme.EmeraldElevated
-import com.example.ui.theme.GoldLight
-import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorPalette
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.TealHighlight
 import com.example.ui.viewmodel.NoorMainViewModel
 import com.example.ui.viewmodel.QuranAiCompanionViewModel
-import com.example.util.LocationAndQiblaManager
-import com.example.util.QuranAudioAndSpeechManager
 import com.example.util.configureAppCheck
-import com.google.firebase.firestore.FirebaseFirestore
 
-enum class NoorDestination(val labelRes: Int, val icon: ImageVector, val tag: String) {
-    MUSHAF(R.string.nav_mushaf, Icons.Default.MenuBook, "nav_mushaf"),
-    RECITERS(R.string.nav_reciters, Icons.Default.Headphones, "nav_reciters"),
-    TARTEEL_KHATMAH(R.string.nav_tarteel_khatmah, Icons.Default.GraphicEq, "nav_tarteel_khatmah"),
-    AI_COMPANION(R.string.nav_ai_companion, Icons.Default.AutoAwesome, "nav_ai_companion"),
-    PRAYER_ADHKAR(R.string.nav_prayer_adhkar, Icons.Default.NotificationsActive, "nav_prayer_adhkar")
+enum class NoorDestination(val label: String, val title: String, val icon: ImageVector, val tag: String) {
+    MUSHAF("المصحف", "المصحف الشريف", Icons.Default.MenuBook, "nav_mushaf"),
+    RECITERS("القراء", "القراء والتلاوات", Icons.Default.Headphones, "nav_reciters"),
+    TARTEEL_KHATMAH("الترتيل", "الترتيل والختمة", Icons.Default.GraphicEq, "nav_tarteel_khatmah"),
+    AI_COMPANION("المساعد", "المساعد القرآني", Icons.Default.AutoAwesome, "nav_ai_companion"),
+    PRAYER_ADHKAR("الصلاة", "الصلاة والأذكار", Icons.Default.NotificationsActive, "nav_prayer_adhkar")
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
-
         enableEdgeToEdge()
-
         setContent {
-            MyApplicationTheme {
-                NoorRootApp()
+            val viewModel: NoorMainViewModel = viewModel()
+            val settings by viewModel.settings.collectAsState()
+            MyApplicationTheme(themeMode = settings.themeMode) {
+                NoorRootApp(viewModel)
             }
         }
     }
 }
 
 @Composable
-fun NoorRootApp() {
-    var showDedicationDuaScreen by rememberSaveable { mutableStateOf(true) }
+fun NoorRootApp(viewModel: NoorMainViewModel) {
+    val settings by viewModel.settings.collectAsState()
+    var showIntro by rememberSaveable { mutableStateOf(!settings.hasSeenOnboarding) }
 
-    if (showDedicationDuaScreen) {
-        DedicationDuaScreen(
-            onEnterApp = {
-                showDedicationDuaScreen = false
-            }
-        )
-    } else {
-        NoorMainShell(
-            onOpenDedicationDua = {
-                showDedicationDuaScreen = true
-            }
-        )
+    AnimatedContent(
+        targetState = showIntro,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "intro"
+    ) { intro ->
+        if (intro) {
+            DedicationDuaScreen(onEnterApp = {
+                viewModel.markOnboardingSeen()
+                showIntro = false
+            })
+        } else {
+            NoorMainShell(viewModel)
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoorMainShell(
-    onOpenDedicationDua: () -> Unit
-) {
-    val mainViewModel: NoorMainViewModel = viewModel(
-        factory = viewModelFactory {
-            initializer {
-                val app = checkNotNull(this[APPLICATION_KEY]) {
-                    "APPLICATION_KEY missing from CreationExtras"
-                }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
-                val localDb = NoorLocalDatabase.getInstance(app)
-                NoorMainViewModel(
-                    localDao = localDb.noorDao(),
-                    cloudRepository = NoorFirestoreRepository(db),
-                    quranService = QuranAndPrayerService(app),
-                    audioSpeechManager = QuranAudioAndSpeechManager(app),
-                    locationManager = LocationAndQiblaManager(app)
-                )
-            }
-        }
-    )
-
+fun NoorMainShell(viewModel: NoorMainViewModel) {
     val aiViewModel: QuranAiCompanionViewModel = viewModel()
+    val context = LocalContext.current
+    val palette = LocalNoorPalette.current
 
-    var currentTab by rememberSaveable { mutableStateOf(NoorDestination.MUSHAF) }
-    var showApkInfoDialog by rememberSaveable { mutableStateOf(false) }
-    val statusBanner by mainViewModel.statusBannerMessage.collectAsState()
+    var destination by rememberSaveable { mutableStateOf(NoorDestination.MUSHAF) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
-    if (currentTab != NoorDestination.MUSHAF) {
-        BackHandler {
-            currentTab = NoorDestination.MUSHAF
+    val banner by viewModel.statusBannerMessage.collectAsState()
+    val nowPlaying by viewModel.nowPlaying.collectAsState()
+    val isPlaying by viewModel.isPlaying.collectAsState()
+    val awaitingRepeat by viewModel.awaitingShadowRepeat.collectAsState()
+    val reciter by viewModel.selectedReciter.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(banner) {
+        val message = banner ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearBannerMessage()
+    }
+
+    // Android 13+: ask once for notification permission so adhan / adhkar alerts can be shown.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.rescheduleAlarms()
+    }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    BackHandler(enabled = showSettings || destination != NoorDestination.MUSHAF) {
+        if (showSettings) showSettings = false else destination = NoorDestination.MUSHAF
     }
 
     Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = EmeraldDeep,
+        containerColor = palette.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = EmeraldDeep,
-                    titleContentColor = GoldPrimary
-                ),
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(id = R.string.app_name),
-                            fontFamily = AmiriFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 24.sp,
-                            color = GoldPrimary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            color = EmeraldCard,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.clickable { onOpenDedicationDua() }
-                        ) {
-                            Text(
-                                text = "AhmedSoliman",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = GoldLight,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
+                    Text(
+                        text = if (showSettings) "الإعدادات" else destination.title,
+                        fontFamily = AmiriFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.accent
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = { showSettings = !showSettings }, modifier = Modifier.testTag("open_settings")) {
+                        Icon(Icons.Default.Settings, contentDescription = "الإعدادات", tint = palette.accent)
                     }
                 },
-                actions = {
-                    IconButton(
-                        onClick = { onOpenDedicationDua() },
-                        modifier = Modifier.testTag("open_dua_screen_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Favorite,
-                            contentDescription = "دعاء لصاحب الفكرة والعمل AhmedSoliman",
-                            tint = GoldPrimary
-                        )
-                    }
-                    IconButton(
-                        onClick = { showApkInfoDialog = true },
-                        modifier = Modifier.testTag("apk_compatibility_info_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PhoneAndroid,
-                            contentDescription = "تثبيت APK والتوافق مع الهواتف",
-                            tint = TealHighlight
-                        )
-                    }
-                }
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.background)
             )
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = EmeraldCard,
-                contentColor = GoldLight
-            ) {
-                NoorDestination.entries.forEach { dest ->
-                    val selected = currentTab == dest
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { currentTab = dest },
-                        icon = {
-                            Icon(
-                                imageVector = dest.icon,
-                                contentDescription = stringResource(id = dest.labelRes)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = stringResource(id = dest.labelRes),
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = EmeraldDeep,
-                            selectedTextColor = GoldPrimary,
-                            indicatorColor = GoldPrimary,
-                            unselectedIconColor = GoldLight.copy(alpha = 0.7f),
-                            unselectedTextColor = GoldLight.copy(alpha = 0.7f)
-                        ),
-                        modifier = Modifier.testTag(dest.tag)
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(EmeraldDeep)
-        ) {
-            AnimatedVisibility(visible = !statusBanner.isNullOrBlank()) {
-                Surface(
-                    color = EmeraldElevated,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                        .clickable { mainViewModel.clearBannerMessage() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = statusBanner.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TealHighlight,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "إغلاق",
-                            tint = GoldLight,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f)) {
-                when (currentTab) {
-                    NoorDestination.MUSHAF -> {
-                        MushafScreen(
-                            viewModel = mainViewModel,
-                            onAskAiAboutAyah = { surah, ayah ->
-                                currentTab = NoorDestination.AI_COMPANION
-                                aiViewModel.analyzeAyahStructured(
-                                    surahName = surah.nameArabic,
-                                    ayahNumber = ayah.numberInSurah,
-                                    ayahText = ayah.textUthmani
-                                )
-                            }
-                        )
-                    }
-                    NoorDestination.RECITERS -> {
-                        RecitersAndDownloadsScreen(viewModel = mainViewModel)
-                    }
-                    NoorDestination.TARTEEL_KHATMAH -> {
-                        TarteelAndKhatmahScreen(viewModel = mainViewModel)
-                    }
-                    NoorDestination.AI_COMPANION -> {
-                        AiQuranCompanionScreen(aiViewModel = aiViewModel)
-                    }
-                    NoorDestination.PRAYER_ADHKAR -> {
-                        PrayerAndAdhkarScreen(viewModel = mainViewModel)
-                    }
-                }
-            }
-        }
-    }
-
-    if (showApkInfoDialog) {
-        AlertDialog(
-            onDismissRequest = { showApkInfoDialog = false },
-            containerColor = EmeraldCard,
-            title = {
-                Text(
-                    text = "تحميل وتثبيت التطبيق (APK) والتوافق",
-                    color = GoldPrimary,
-                    style = MaterialTheme.typography.titleLarge
+            Column {
+                val playing = nowPlaying
+                val surahName = playing?.let { p -> QuranStaticCatalog.allSurahs.firstOrNull { it.number == p.surah }?.nameArabic }
+                MiniPlayerBar(
+                    visible = playing != null,
+                    title = if (playing != null) "سورة ${surahName ?: ""} • الآية ${arabicNumber(playing.ayah)}" else "",
+                    subtitle = reciter.nameArabic,
+                    isPlaying = isPlaying,
+                    awaitingRepeat = awaitingRepeat,
+                    onPlayPause = viewModel::togglePause,
+                    onNextAfterRepeat = viewModel::completeShadowRepeatAndAdvance,
+                    onStop = viewModel::stopAudioPlayback
                 )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "• متوافق بالكامل مع أحدث الهواتف (Samsung Galaxy S26 / Android 16 - API 36) وكذلك جميع الهواتف القديمة بدءاً من Android 7.0 (API 24).",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = GoldLight
-                    )
-                    Text(
-                        text = "• لتحميل ملف التثبيت المباشر (APK) على هاتفك: اضغط على قائمة الإعدادات / التصدير (Settings / Export) أعلى واجهة AI Studio ثم اختر «Download APK» أو «Build APK» لتنزيل ملف التطبيق الجاهز للتثبيت مباشرة.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TealHighlight
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showApkInfoDialog = false },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldPrimary,
-                        contentColor = EmeraldDeep
-                    )
-                ) {
-                    Text("حسناً", fontWeight = FontWeight.Bold)
+                NavigationBar(containerColor = palette.surface) {
+                    NoorDestination.entries.forEach { item ->
+                        NavigationBarItem(
+                            selected = !showSettings && destination == item,
+                            onClick = {
+                                showSettings = false
+                                destination = item
+                            },
+                            icon = { Icon(item.icon, contentDescription = item.label) },
+                            label = { Text(item.label, maxLines = 1) },
+                            modifier = Modifier.testTag(item.tag),
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = palette.background,
+                                selectedTextColor = palette.accent,
+                                indicatorColor = palette.accent,
+                                unselectedIconColor = palette.textSecondary,
+                                unselectedTextColor = palette.textSecondary
+                            )
+                        )
+                    }
                 }
             }
-        )
+        }
+    ) { padding ->
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+        AnimatedContent(
+            targetState = if (showSettings) null else destination,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "destination",
+            modifier = contentModifier
+        ) { target ->
+            when (target) {
+                null -> SettingsScreen(viewModel = viewModel)
+                NoorDestination.MUSHAF -> MushafScreen(
+                    viewModel = viewModel,
+                    onAskAi = { surahName, ayahNumber, text ->
+                        aiViewModel.analyzeAyahStructured(surahName, ayahNumber, text)
+                        destination = NoorDestination.AI_COMPANION
+                    }
+                )
+                NoorDestination.RECITERS -> RecitersAndDownloadsScreen(viewModel = viewModel)
+                NoorDestination.TARTEEL_KHATMAH -> TarteelAndKhatmahScreen(
+                    viewModel = viewModel,
+                    onOpenMushaf = { destination = NoorDestination.MUSHAF }
+                )
+                NoorDestination.AI_COMPANION -> AiQuranCompanionScreen(aiViewModel = aiViewModel, mainViewModel = viewModel)
+                NoorDestination.PRAYER_ADHKAR -> PrayerAndAdhkarScreen(viewModel = viewModel)
+            }
+        }
     }
 }
