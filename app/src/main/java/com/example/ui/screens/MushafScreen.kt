@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -301,6 +303,7 @@ fun MushafScreen(
                             isPlaying = isPlayingAyah,
                             isBookmarked = "${ayah.surahNumber}:${ayah.numberInSurah}" in bookmarkedKeys,
                             palette = palette,
+                            tajweed = settings.tajweedColors,
                             onClick = {
                                 selectedAyah = AyahRef(ayah.surahNumber, ayah.numberInSurah, ayah.textUthmani, ayah.page, ayah.juz)
                             }
@@ -340,6 +343,7 @@ fun MushafScreen(
                         fontSize = settings.mushafFontSize,
                         playing = nowPlaying?.let { it.surah to it.ayah },
                         palette = palette,
+                        tajweed = settings.tajweedColors,
                         onAyahTap = { v -> selectedAyah = AyahRef(v.surah, v.ayah, v.text, v.page, v.juz) }
                     )
                 }
@@ -461,6 +465,7 @@ private fun AyahCard(
     isPlaying: Boolean,
     isBookmarked: Boolean,
     palette: NoorPalette,
+    tajweed: Boolean = false,
     onClick: () -> Unit
 ) {
     val bg by animateColorAsState(if (isPlaying) palette.highlight.copy(alpha = 0.14f) else palette.card, label = "ayahBg")
@@ -493,7 +498,7 @@ private fun AyahCard(
             if (isBookmarked) Icon(Icons.Default.Bookmark, contentDescription = "محفوظة", tint = palette.accent, modifier = Modifier.size(18.dp))
         }
         Text(
-            text = ayah.textUthmani + " " + ArabicText.ayahMarker(ayah.numberInSurah),
+            text = tajweedString(ayah.textUthmani + " " + ArabicText.ayahMarker(ayah.numberInSurah), tajweed),
             style = quranTextStyle(fontSize),
             color = palette.text,
             textAlign = TextAlign.Justify,
@@ -535,6 +540,7 @@ private fun MushafPage(
     fontSize: Float,
     playing: Pair<Int, Int>?,
     palette: NoorPalette,
+    tajweed: Boolean = false,
     onAyahTap: (QuranVerse) -> Unit
 ) {
     val first = verses.firstOrNull()
@@ -604,11 +610,7 @@ private fun MushafPage(
                     run.forEach { v ->
                         val start = length
                         val isPlaying = playing?.first == v.surah && playing.second == v.ayah
-                        if (isPlaying) {
-                            withStyle(SpanStyle(background = palette.highlight.copy(alpha = 0.28f))) { append(v.text) }
-                        } else {
-                            append(v.text)
-                        }
+                        appendTajweed(v.text, tajweed, if (isPlaying) SpanStyle(background = palette.highlight.copy(alpha = 0.28f)) else null)
                         append(" ")
                         withStyle(SpanStyle(color = palette.mushafMarker)) { append(ArabicText.ayahMarker(v.ayah)) }
                         append(" ")
@@ -687,45 +689,77 @@ private fun SurahPickerSheet(palette: NoorPalette, onDismiss: () -> Unit, onSele
 @Composable
 private fun QuranSearchSheet(viewModel: NoorMainViewModel, palette: NoorPalette, onDismiss: () -> Unit, onOpen: (QuranVerse) -> Unit) {
     var query by remember { mutableStateOf("") }
+    var byMeaning by remember { mutableStateOf(false) }
     val results by viewModel.searchResults.collectAsState()
-    ModalBottomSheet(onDismissRequest = { viewModel.search(""); onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = palette.surface) {
+    val semantic by viewModel.semantic.collectAsState()
+    ModalBottomSheet(
+        onDismissRequest = { viewModel.search(""); viewModel.clearMeaningSearch(); onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface
+    ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             Text("البحث في القرآن الكريم", fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = palette.accent)
-            Text("ابحث بأي كلمة بدون تشكيل، يعمل بدون إنترنت", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                ModeChip("بالكلمة", !byMeaning, palette) { byMeaning = false; viewModel.clearMeaningSearch(); viewModel.search(query) }
+                ModeChip("✨ بالمعنى", byMeaning, palette) { byMeaning = true; viewModel.search("") }
+            }
+            Text(
+                if (byMeaning) "اكتب موضوعاً أو سؤالاً مثل: الصبر على البلاء، بر الوالدين، آيات الرزق… ثم اضغط بحث"
+                else "ابحث بأي كلمة بدون تشكيل، يعمل بدون إنترنت",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                modifier = Modifier.padding(top = 4.dp)
+            )
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it; viewModel.search(it) },
-                placeholder = { Text("مثال: الحي القيوم") },
+                onValueChange = { query = it; if (!byMeaning) viewModel.search(it) },
+                placeholder = { Text(if (byMeaning) "مثال: الأمل بعد الضيق" else "مثال: الحي القيوم") },
                 singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                leadingIcon = { Icon(if (byMeaning) Icons.Default.AutoAwesome else Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { query = ""; viewModel.search("") }) {
+                    if (byMeaning) {
+                        IconButton(onClick = { viewModel.searchByMeaning(query) }, modifier = Modifier.testTag("meaning_search_go")) {
+                            Icon(Icons.Default.Search, contentDescription = "بحث")
+                        }
+                    } else if (query.isNotEmpty()) IconButton(onClick = { query = ""; viewModel.search("") }) {
                         Icon(Icons.Default.Close, contentDescription = "مسح")
                     }
                 },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (byMeaning) viewModel.searchByMeaning(query) }),
                 colors = noorFieldColors(palette),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("search_field")
             )
-            if (query.isNotBlank()) {
-                Text(
-                    if (results.isEmpty()) "لا توجد نتائج" else "${arabicNumber(results.size)} نتيجة",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.accent
-                )
-            }
-            LazyColumn(modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(results.take(200), key = { "${it.surah}:${it.ayah}" }) { v ->
-                    val name = QuranStaticCatalog.allSurahs.firstOrNull { it.number == v.surah }?.nameArabic.orEmpty()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.card)
-                            .clickable { onOpen(v) }
-                            .padding(12.dp)
-                    ) {
-                        Text("$name • الآية ${arabicNumber(v.ayah)}", style = MaterialTheme.typography.labelMedium, color = palette.accent)
-                        Text(v.text, style = quranTextStyle(19f), color = palette.text, maxLines = 3)
+            if (!byMeaning) {
+                if (query.isNotBlank()) {
+                    Text(
+                        if (results.isEmpty()) "لا توجد نتائج" else "${arabicNumber(results.size)} نتيجة",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent
+                    )
+                }
+                LazyColumn(modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(results.take(200), key = { "${it.surah}:${it.ayah}" }) { v ->
+                        SearchResultCard(v, null, palette) { onOpen(v) }
+                    }
+                }
+            } else {
+                when (val st = semantic) {
+                    NoorMainViewModel.SemanticState.Idle -> Unit
+                    NoorMainViewModel.SemanticState.Loading -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = palette.accent, strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("أبحث في معاني القرآن…", color = palette.textSecondary)
+                    }
+                    NoorMainViewModel.SemanticState.NoKey -> Text(
+                        "البحث بالمعنى يعمل بالمساعد الذكي: أضف مفتاح Gemini أو Grok من شاشة المساعد مرة واحدة.",
+                        color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium
+                    )
+                    is NoorMainViewModel.SemanticState.Error -> Text(st.message, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                    is NoorMainViewModel.SemanticState.Ready -> LazyColumn(modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(st.hits, key = { "${it.verse.surah}:${it.verse.ayah}" }) { h ->
+                            SearchResultCard(h.verse, h.why, palette) { onOpen(h.verse) }
+                        }
                     }
                 }
             }
@@ -734,12 +768,29 @@ private fun QuranSearchSheet(viewModel: NoorMainViewModel, palette: NoorPalette,
     }
 }
 
+@Composable
+private fun SearchResultCard(v: QuranVerse, why: String?, palette: NoorPalette, onClick: () -> Unit) {
+    val name = QuranStaticCatalog.allSurahs.firstOrNull { it.number == v.surah }?.nameArabic.orEmpty()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.card)
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Text("$name • الآية ${arabicNumber(v.ayah)}", style = MaterialTheme.typography.labelMedium, color = palette.accent)
+        Text(v.text, style = quranTextStyle(19f), color = palette.text, maxLines = 3)
+        if (!why.isNullOrBlank()) Text(why, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReadingSettingsSheet(viewModel: NoorMainViewModel, palette: NoorPalette, onDismiss: () -> Unit) {
     val settings by viewModel.settings.collectAsState()
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.surface) {
-        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
             Text("إعدادات القراءة", fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = palette.accent)
             Spacer(modifier = Modifier.height(12.dp))
             Text("حجم خط المصحف: ${arabicNumber(settings.mushafFontSize.toInt())}", color = palette.text, style = MaterialTheme.typography.titleSmall)
@@ -757,6 +808,29 @@ private fun ReadingSettingsSheet(viewModel: NoorMainViewModel, palette: NoorPale
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("مصحف التجويد الملوّن", color = palette.text, style = MaterialTheme.typography.titleSmall)
+                    Text("تلوين الغنة والإخفاء والإدغام والإقلاب والقلقلة والمدود", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(
+                    checked = settings.tajweedColors,
+                    onCheckedChange = viewModel::setTajweedColors,
+                    colors = SwitchDefaults.colors(checkedThumbColor = palette.background, checkedTrackColor = palette.accent),
+                    modifier = Modifier.testTag("tajweed_switch")
+                )
+            }
+            if (settings.tajweedColors) {
+                Text(
+                    tajweedString("إِنَّ ٱلَّذِینَ كَفَرُوا۟ سَوَاۤءٌ عَلَیۡهِمۡ ءَأَنذَرۡتَهُمۡ", true),
+                    style = quranTextStyle(settings.mushafFontSize),
+                    color = palette.text,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TajweedLegend(palette, Modifier.padding(top = 4.dp))
+            }
             Spacer(modifier = Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -820,7 +894,7 @@ private fun AyahActionSheet(
         ) {
             Text("سورة $surahName • الآية ${arabicNumber(ref.ayah)}", fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = palette.accent)
             Text(
-                ref.text + " " + ArabicText.ayahMarker(ref.ayah),
+                tajweedString(ref.text + " " + ArabicText.ayahMarker(ref.ayah), settings.tajweedColors),
                 style = quranTextStyle(settings.mushafFontSize),
                 color = palette.text,
                 textAlign = TextAlign.Justify,
@@ -900,10 +974,87 @@ private fun AyahActionSheet(
                 )
                 else -> Text(tafsir.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = palette.text, modifier = Modifier.padding(top = 6.dp))
             }
+            WordMeaningsSection(ref, viewModel, palette)
             SimilarAyatSection(ref, viewModel, palette, onOpen = { s, a ->
                 onDismiss()
                 viewModel.openAyah(s, a)
             })
+        }
+    }
+}
+
+/** Tap any word of the ayah to see its meaning (explained by the AI with the user's own key, cached afterwards). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WordMeaningsSection(ref: AyahRef, viewModel: NoorMainViewModel, palette: NoorPalette) {
+    val scope = rememberCoroutineScope()
+    val words = remember(ref) { ref.text.split(' ').filter { w -> w.any { it.code in 0x0621..0x064A || it == 'ٱ' || it == 'ی' } } }
+    var state by remember(ref) {
+        mutableStateOf<NoorMainViewModel.MeaningsState>(
+            viewModel.cachedWordMeanings(ref.surah, ref.ayah)?.let { NoorMainViewModel.MeaningsState.Ready(it) } ?: NoorMainViewModel.MeaningsState.Idle
+        )
+    }
+    var selected by remember(ref) { mutableStateOf(-1) }
+    fun load() {
+        if (state is NoorMainViewModel.MeaningsState.Loading) return
+        state = NoorMainViewModel.MeaningsState.Loading
+        scope.launch { state = viewModel.loadWordMeanings(ref.surah, ref.ayah, ref.text) }
+    }
+    Spacer(modifier = Modifier.height(14.dp))
+    Text("معاني الكلمات (اضغط على أي كلمة)", style = MaterialTheme.typography.titleSmall, color = palette.accent)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+        words.forEachIndexed { i, w ->
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (i == selected) palette.accent.copy(alpha = 0.25f) else palette.card)
+                    .border(1.dp, palette.accent.copy(alpha = if (i == selected) 0.9f else 0.2f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        selected = i
+                        if (state !is NoorMainViewModel.MeaningsState.Ready) load()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) { Text(w, fontFamily = QuranFontFamily, fontSize = 19.sp, color = palette.text) }
+        }
+    }
+    when (val st = state) {
+        NoorMainViewModel.MeaningsState.Idle -> Unit
+        NoorMainViewModel.MeaningsState.Loading -> CircularProgressIndicator(modifier = Modifier.padding(10.dp).size(22.dp), color = palette.accent, strokeWidth = 2.dp)
+        NoorMainViewModel.MeaningsState.NoKey -> Text(
+            "معاني الكلمات تعمل بالمساعد الذكي: أضف مفتاح Gemini أو Grok المجاني من شاشة المساعد مرة واحدة.",
+            style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp)
+        )
+        is NoorMainViewModel.MeaningsState.Error -> Column(modifier = Modifier.padding(top = 6.dp)) {
+            Text(st.message, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 4)
+            TextButton(onClick = { load() }) { Text("إعادة المحاولة", color = palette.accent) }
+        }
+        is NoorMainViewModel.MeaningsState.Ready -> {
+            val list = st.words
+            val pick = when {
+                selected < 0 -> null
+                list.size == words.size -> list[selected]
+                else -> {
+                    val target = ArabicText.normalize(words[selected])
+                    list.firstOrNull { ArabicText.normalize(it.word) == target }
+                        ?: list.firstOrNull { val n = ArabicText.normalize(it.word); n.contains(target) || target.contains(n) }
+                        ?: list.getOrNull(selected.coerceAtMost(list.lastIndex))
+                }
+            }
+            if (pick != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accent.copy(alpha = 0.1f))
+                        .padding(12.dp)
+                ) {
+                    Text(pick.word, fontFamily = QuranFontFamily, fontSize = 22.sp, color = palette.accent)
+                    Text(pick.meaning, style = MaterialTheme.typography.bodyLarge, color = palette.text)
+                }
+            } else {
+                Text("اختر كلمة لعرض معناها", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
+            }
         }
     }
 }

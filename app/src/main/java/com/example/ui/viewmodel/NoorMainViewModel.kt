@@ -316,6 +316,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun setMushafDisplayMode(mode: MushafDisplayMode) = prefs.update { it.copy(displayMode = mode) }
 
+    fun setTajweedColors(enabled: Boolean) = prefs.update { it.copy(tajweedColors = enabled) }
     fun setMushafFontSize(size: Float) = prefs.update { it.copy(mushafFontSize = size.coerceIn(18f, 44f)) }
 
     fun setTafsirSource(source: TafsirSource) {
@@ -1016,6 +1017,106 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun reviewHifzPage(page: Int, grade: com.example.data.hifz.ReviewGrade) {
         hifzStore.review(page, grade)
         readingStats.recordPage(page)
+    }
+
+    // =====================================================================
+    // WORD MEANINGS + SEARCH BY MEANING (AI, with the user's own key)
+    // =====================================================================
+
+    data class WordMeaning(val word: String, val meaning: String)
+
+    sealed interface MeaningsState {
+        data object Idle : MeaningsState
+        data object Loading : MeaningsState
+        data object NoKey : MeaningsState
+        data class Ready(val words: List<WordMeaning>) : MeaningsState
+        data class Error(val message: String) : MeaningsState
+    }
+
+    private val meaningsPrefs by lazy { app.getSharedPreferences("noor_word_meanings", android.content.Context.MODE_PRIVATE) }
+
+    fun cachedWordMeanings(surah: Int, ayah: Int): List<WordMeaning>? =
+        meaningsPrefs.getString("$surah:$ayah", null)?.let { parseMeanings(org.json.JSONObject(it)) }?.takeIf { it.isNotEmpty() }
+
+    private fun parseMeanings(json: org.json.JSONObject): List<WordMeaning> {
+        val arr = json.optJSONArray("words") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val w = o.optString("word").trim()
+            val m = o.optString("meaning").trim()
+            if (w.isBlank() || m.isBlank()) null else WordMeaning(w, m)
+        }
+    }
+
+    suspend fun loadWordMeanings(surah: Int, ayah: Int, text: String): MeaningsState {
+        cachedWordMeanings(surah, ayah)?.let { return MeaningsState.Ready(it) }
+        val surahName = QuranStaticCatalog.allSurahs.firstOrNull { it.number == surah }?.nameArabic.orEmpty()
+        val prompt = """
+            اشرح معاني كلمات هذه الآية كلمةً كلمة بالعربية الميسرة (معنى لغوي مختصر في سياق الآية، لا يزيد عن ١٥ كلمة):
+            سورة $surahName - الآية $ayah: ﴿$text﴾
+            أعد JSON بهذا الشكل فقط: {"words":[{"word":"الكلمة كما في الآية","meaning":"معناها"}]}
+            رتّب الكلمات بنفس ترتيبها في الآية، ويمكنك دمج الحروف المتصلة (مثل: و، ف، ب) مع كلمتها.
+        """.trimIndent()
+        return when (val r = com.example.data.ai.AiTasks.runJson(app, prompt)) {
+            com.example.data.ai.AiTasks.Outcome.NoKey -> MeaningsState.NoKey
+            is com.example.data.ai.AiTasks.Outcome.Failed -> MeaningsState.Error(r.message)
+            is com.example.data.ai.AiTasks.Outcome.Ok -> {
+                val list = parseMeanings(r.json)
+                if (list.isEmpty()) {
+                    MeaningsState.Error("لم يرجع المساعد معاني صالحة، حاول مرة أخرى")
+                } else {
+                    meaningsPrefs.edit().putString("$surah:$ayah", r.json.toString()).apply()
+                    MeaningsState.Ready(list)
+                }
+            }
+        }
+    }
+
+    data class MeaningHit(val verse: QuranVerse, val why: String)
+
+    sealed interface SemanticState {
+        data object Idle : SemanticState
+        data object Loading : SemanticState
+        data object NoKey : SemanticState
+        data class Ready(val hits: List<MeaningHit>) : SemanticState
+        data class Error(val message: String) : SemanticState
+    }
+
+    private val _semantic = MutableStateFlow<SemanticState>(SemanticState.Idle)
+    val semantic: StateFlow<SemanticState> = _semantic.asStateFlow()
+    private var semanticJob: Job? = null
+
+    fun searchByMeaning(query: String) {
+        semanticJob?.cancel()
+        if (query.isBlank()) { _semantic.value = SemanticState.Idle; return }
+        semanticJob = viewModelScope.launch {
+            _semantic.value = SemanticState.Loading
+            store.ensureLoaded()
+            val prompt = """
+                المستخدم يبحث في القرآن الكريم عن معنى أو موضوع (وليس كلمة حرفية): "$query"
+                اختر أنسب الآيات (من ٥ إلى ١٢ آية) التي تتحدث عن هذا المعنى، مرتبة من الأقرب للأبعد.
+                أعد JSON فقط: {"results":[{"surah":رقم السورة,"ayah":رقم الآية,"why":"سبب مختصر في جملة"}]}
+                تأكد تماماً من صحة رقم السورة ورقم الآية.
+            """.trimIndent()
+            _semantic.value = when (val r = com.example.data.ai.AiTasks.runJson(app, prompt)) {
+                com.example.data.ai.AiTasks.Outcome.NoKey -> SemanticState.NoKey
+                is com.example.data.ai.AiTasks.Outcome.Failed -> SemanticState.Error(r.message)
+                is com.example.data.ai.AiTasks.Outcome.Ok -> {
+                    val arr = r.json.optJSONArray("results")
+                    val hits = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                        val o = arr!!.optJSONObject(i) ?: return@mapNotNull null
+                        val v = store.verse(o.optInt("surah"), o.optInt("ayah")) ?: return@mapNotNull null
+                        MeaningHit(v, o.optString("why"))
+                    }.distinctBy { it.verse.globalNumber }
+                    if (hits.isEmpty()) SemanticState.Error("لم أجد آيات مناسبة، جرّب صياغة أخرى") else SemanticState.Ready(hits)
+                }
+            }
+        }
+    }
+
+    fun clearMeaningSearch() {
+        semanticJob?.cancel()
+        _semantic.value = SemanticState.Idle
     }
 
     /** Ayat that resemble the given one (excluding itself), computed on the device. */
