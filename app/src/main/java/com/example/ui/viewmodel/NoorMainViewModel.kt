@@ -791,14 +791,14 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     private fun dayKey(): String {
         val c = Calendar.getInstance()
-        return "%04d%02d%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        return "%04d%02d%02d".format(java.util.Locale.US, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
     }
 
     private fun loadTodayCounters() {
         val key = dayKey()
         val ids = QuranStaticCatalog.adhkarCatalog.map { it.id } +
             QuranStaticCatalog.dailyDhikrChecklist.map { it.first } +
-            listOf("sebha")
+            listOf("sebha", com.example.notifications.SalawatReminder.COUNTER_KEY)
         _todayCounters.value = ids.associateWith { prefs.dailyCounter(key, it) }
     }
 
@@ -889,6 +889,94 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
                 _statusBannerMessage.value = "تعذرت المزامنة الآن، سنحاول لاحقاً"
             } finally {
                 _isSyncing.value = false
+            }
+        }
+    }
+
+    // =====================================================================
+    // ADHAN SOUND, SALAWAT REMINDERS
+    // =====================================================================
+
+    private val alertStore = com.example.notifications.AlertSettingsStore.get(app)
+    val alertSettings: StateFlow<com.example.notifications.AlertSettings> = alertStore.settings
+
+    fun updateAlerts(transform: (com.example.notifications.AlertSettings) -> com.example.notifications.AlertSettings) {
+        alertStore.update(transform)
+        AdhanScheduler.scheduleAll(app)
+    }
+
+    /** Keeps read access to an audio file the user picked (adhan or salawat recording). */
+    fun persistAudioPermission(uri: android.net.Uri) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun testAdhan() {
+        val ok = com.example.notifications.AdhanPlayerService.start(app, "تجربة الأذان", "هكذا سيُرفع الأذان عند دخول وقت الصلاة", isFajr = false)
+        if (!ok) _statusBannerMessage.value = "تعذر تشغيل الأذان، تأكد من السماح بالإشعارات"
+    }
+
+    fun testSalawat() {
+        com.example.notifications.SalawatReminder.fire(app) {}
+    }
+
+    fun countSalawat(amount: Int = 1) {
+        val key = com.example.notifications.SalawatReminder.COUNTER_KEY
+        setCounter(key, (_todayCounters.value[key] ?: 0) + amount)
+    }
+
+    // =====================================================================
+    // IN-APP UPDATES
+    // =====================================================================
+
+    private val _updateInfo = MutableStateFlow<com.example.update.UpdateInfo?>(null)
+    val updateInfo: StateFlow<com.example.update.UpdateInfo?> = _updateInfo.asStateFlow()
+
+    private val _updateProgress = MutableStateFlow<Int?>(null)
+    val updateProgress: StateFlow<Int?> = _updateProgress.asStateFlow()
+
+    private val _updateDismissed = MutableStateFlow(false)
+    val updateDismissed: StateFlow<Boolean> = _updateDismissed.asStateFlow()
+
+    private var updateJob: Job? = null
+
+    fun checkForUpdates(manual: Boolean) {
+        viewModelScope.launch {
+            try {
+                val info = com.example.update.AppUpdater.check()
+                _updateInfo.value = info
+                if (info != null) _updateDismissed.value = false
+                else if (manual) _statusBannerMessage.value = "أنت تستخدم أحدث نسخة (${com.example.BuildConfig.VERSION_NAME})"
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (manual) _statusBannerMessage.value = e.message ?: "تعذر البحث عن تحديث الآن"
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _updateDismissed.value = true
+    }
+
+    fun startUpdate() {
+        val info = _updateInfo.value ?: return
+        if (updateJob?.isActive == true) return
+        if (!com.example.update.AppUpdater.canInstall(app)) {
+            _statusBannerMessage.value = "اسمح لنور المرتل بتثبيت التحديثات (مرة واحدة فقط) ثم اضغط تحديث مرة أخرى"
+            com.example.update.AppUpdater.openInstallPermission(app)
+            return
+        }
+        updateJob = viewModelScope.launch {
+            _updateProgress.value = 0
+            try {
+                val apk = com.example.update.AppUpdater.download(app, info) { _updateProgress.value = it }
+                com.example.update.AppUpdater.install(app, apk)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _statusBannerMessage.value = e.message ?: "تعذر تنزيل التحديث"
+            } finally {
+                _updateProgress.value = null
             }
         }
     }

@@ -58,9 +58,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          TAG="v${VERSION}-build${{ github.run_number }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "NoorAlMurattil-${VERSION}.apk"
-          gh release create "$TAG" "NoorAlMurattil-${VERSION}.apk" \
-            --title "نور المرتل ${VERSION} (بناء ${{ github.run_number }})" \
-            --notes "نسخة APK جاهزة للتثبيت مبنية تلقائياً من الفرع main (commit ${GITHUB_SHA::7})." \
+          VC=$((GITHUB_RUN_NUMBER + 100))
+          TAG="v${VERSION}-${VC}"
+          APK="NoorAlMurattil-${VERSION}-${VC}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          git log -1 --pretty=%B > notes.txt
+          gh release create "$TAG" "$APK" \
+            --title "نور المرتل ${VERSION} (${VC})" \
+            --notes-file notes.txt \
             --latest

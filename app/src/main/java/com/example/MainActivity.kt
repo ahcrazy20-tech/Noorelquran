@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.QuranStaticCatalog
@@ -146,6 +147,56 @@ fun NoorMainShell(viewModel: NoorMainViewModel) {
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    // In-app updates: look for a newer release on every launch.
+    val updateInfo by viewModel.updateInfo.collectAsState()
+    val updateDismissed by viewModel.updateDismissed.collectAsState()
+    val updateProgress by viewModel.updateProgress.collectAsState()
+    LaunchedEffect(Unit) { viewModel.checkForUpdates(manual = false) }
+    val pendingUpdate = updateInfo
+    if (pendingUpdate != null && !updateDismissed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (updateProgress == null) viewModel.dismissUpdate() },
+            containerColor = palette.surface,
+            title = { Text("تحديث جديد متاح ✨", fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, color = palette.accent) },
+            text = {
+                Column {
+                    Text(
+                        "نور المرتل ${pendingUpdate.versionName} — يتثبت فوق النسخة الحالية بدون حذف ولا فقدان أي بيانات.",
+                        color = palette.text,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (pendingUpdate.notes.isNotBlank()) {
+                        Text(
+                            pendingUpdate.notes.take(600),
+                            color = palette.textSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                    updateProgress?.let { pct ->
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { pct / 100f },
+                            color = palette.accent,
+                            trackColor = palette.accent.copy(alpha = 0.15f),
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                        Text("جارٍ التنزيل… ${com.example.domain.ArabicText.toArabicDigits(pct.toString())}٪", color = palette.accent, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = viewModel::startUpdate, enabled = updateProgress == null) {
+                    Text("تحديث الآن", color = palette.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = viewModel::dismissUpdate, enabled = updateProgress == null) {
+                    Text("لاحقاً", color = palette.textSecondary)
+                }
+            }
+        )
     }
 
     BackHandler(enabled = showSettings || destination != NoorDestination.MUSHAF) {

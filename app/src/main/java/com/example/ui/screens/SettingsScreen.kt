@@ -216,6 +216,10 @@ fun SettingsScreen(viewModel: NoorMainViewModel) {
             }
         }
 
+        item { AdhanSettingsCard(viewModel, palette) }
+        item { SalawatSettingsCard(viewModel, palette) }
+        item { UpdatesCard(viewModel, palette) }
+
         // ---------- Account ----------
         item {
             NoorCard {

@@ -17,6 +17,9 @@ object NoorNotifications {
 
     const val CHANNEL_PRAYER = "noor_prayer_adhan"
     const val CHANNEL_ADHKAR = "noor_adhkar_alerts"
+    const val CHANNEL_QUIET = "noor_quiet_info"
+    const val CHANNEL_SALAWAT = "noor_salawat"
+    const val CHANNEL_UPDATES = "noor_updates"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -31,6 +34,23 @@ object NoorNotifications {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ADHKAR, "الأذكار والورد اليومي", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "تذكير بأذكار الصباح والمساء وورد الختمة"
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_QUIET, "دعاء ما بعد الأذان", NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_SALAWAT, "الصلاة على النبي ﷺ", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "تذكير دوري بالصلاة على النبي ﷺ (الصوت يشغّله التطبيق نفسه)"
+                setSound(null, null)
+                enableVibration(false)
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_UPDATES, "تحديثات التطبيق", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "إشعار عند توفر نسخة جديدة من نور المرتل"
             }
         )
     }
