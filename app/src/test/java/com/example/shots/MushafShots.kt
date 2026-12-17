@@ -61,6 +61,7 @@ class MushafShots {
             Shot("p604_day_hifz", 604, 0, hidden = true)
         )
         val shown = mutableStateOf(shots.first())
+        val textShot = mutableStateOf(false)
         rule.setContent {
             if (textShot.value) {
                 androidx.compose.foundation.layout.Column(Modifier.size(411.dp, 760.dp).background(ParchmentDayPalette.mushafPage)) {
@@ -102,7 +103,6 @@ class MushafShots {
             }
         }
         val outDir = File("build/mushaf-shots").apply { mkdirs() }
-        val textShot = mutableStateOf(false)
         shots.forEach { s ->
             rule.runOnUiThread { shown.value = s }
             rule.waitForIdle()
