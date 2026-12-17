@@ -97,10 +97,16 @@ class QuranTextStore private constructor(private val context: Context) {
 
     fun verse(surah: Int, ayah: Int): QuranVerse? = bySurah[surah]?.getOrNull(ayah - 1)
 
+    /** First ayah of each juz (30 entries, in order). */
+    fun juzStarts(): List<QuranVerse> = verses.distinctBy { it.juz }
+
+    /** First ayah of each hizb quarter (240 entries, in order) — the classic "arba'" index of the huffaz. */
+    fun quarterStarts(): List<QuranVerse> = verses.distinctBy { it.hizbQuarter }
+
     fun firstPageOfSurah(surah: Int): Int = bySurah[surah]?.firstOrNull()?.page ?: 1
 
     /** Diacritics-insensitive search over the whole Quran. */
-    suspend fun search(query: String, limit: Int = 60): List<QuranVerse> = withContext(Dispatchers.Default) {
+    suspend fun search(query: String, limit: Int = 300): List<QuranVerse> = withContext(Dispatchers.Default) {
         ensureLoaded()
         val q = ArabicText.normalize(query)
         if (q.length < 2) return@withContext emptyList()

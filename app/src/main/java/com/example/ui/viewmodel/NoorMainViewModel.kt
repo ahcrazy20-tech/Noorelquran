@@ -332,6 +332,12 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun pageOf(surah: Int, ayah: Int): Int? = store.verse(surah, ayah)?.page
 
+    fun verse(surah: Int, ayah: Int): QuranVerse? = store.verse(surah, ayah)
+
+    fun juzStarts(): List<QuranVerse> = store.juzStarts()
+
+    fun quarterStarts(): List<QuranVerse> = store.quarterStarts()
+
     suspend fun tafsirFor(surah: Int, ayah: Int): String? =
         store.tafsirForSurah(prefs.current.tafsirSource, surah)?.get(ayah)
 
@@ -350,6 +356,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun setMushafDisplayMode(mode: MushafDisplayMode) = prefs.update { it.copy(displayMode = mode) }
 
     fun setTajweedColors(enabled: Boolean) = prefs.update { it.copy(tajweedColors = enabled) }
+    fun setNaturalMadd(enabled: Boolean) = prefs.update { it.copy(naturalMadd = enabled) }
+    fun setKeepScreenOn(enabled: Boolean) = prefs.update { it.copy(keepScreenOn = enabled) }
     fun setMushafFontSize(size: Float) = prefs.update { it.copy(mushafFontSize = size.coerceIn(18f, 44f)) }
 
     fun setTafsirSource(source: TafsirSource) {
@@ -423,6 +431,14 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             speed = s.playbackSpeed,
             shadowing = _shadowingMode.value
         )
+    }
+
+    /** Plays from [ayah] of [surah] to the end of that surah (used by the mushaf page "play from here"). */
+    fun playFrom(surah: Int, ayah: Int) {
+        val verses = store.surah(surah)
+        if (verses.isEmpty()) return
+        val s = prefs.current
+        player.play(audioFor(verses), (ayah - 1).coerceIn(0, verses.lastIndex), s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value)
     }
 
     /** Plays one ayah only (repeated N times when repeat is on). */

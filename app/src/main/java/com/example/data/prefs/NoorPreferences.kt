@@ -31,10 +31,14 @@ data class SavedPlace(
 data class NoorSettings(
     val themeMode: ThemeMode = ThemeMode.EMERALD_NIGHT,
     val mushafFontSize: Float = 26f,
-    val displayMode: MushafDisplayMode = MushafDisplayMode.AYAH_BY_AYAH,
+    val displayMode: MushafDisplayMode = MushafDisplayMode.PAGE_BY_PAGE,
     val tafsirSource: TafsirSource = TafsirSource.MUYASSAR,
     val showTafsirByDefault: Boolean = true,
     val tajweedColors: Boolean = false,
+    /** Also colour natural madd (2 counts) on the mushaf page. Off: it paints almost every word. */
+    val naturalMadd: Boolean = false,
+    /** Keep the screen awake while the mushaf is open. */
+    val keepScreenOn: Boolean = true,
     val reciterId: String = "ar.alafasy",
     val playbackSpeed: Float = 1f,
     val ayahRepeatCount: Int = 1,
@@ -98,6 +102,8 @@ class NoorPreferences private constructor(context: Context) {
             tafsirSource = enumOr(prefs.getString("tafsir", null), d.tafsirSource),
             showTafsirByDefault = prefs.getBoolean("show_tafsir", d.showTafsirByDefault),
             tajweedColors = prefs.getBoolean("tajweed", d.tajweedColors),
+            naturalMadd = prefs.getBoolean("natural_madd", d.naturalMadd),
+            keepScreenOn = prefs.getBoolean("keep_screen_on", d.keepScreenOn),
             reciterId = prefs.getString("reciter", null) ?: d.reciterId,
             playbackSpeed = prefs.getFloat("speed", d.playbackSpeed),
             ayahRepeatCount = prefs.getInt("repeat", d.ayahRepeatCount),
@@ -127,6 +133,8 @@ class NoorPreferences private constructor(context: Context) {
             putString("tafsir", s.tafsirSource.name)
             putBoolean("show_tafsir", s.showTafsirByDefault)
             putBoolean("tajweed", s.tajweedColors)
+            putBoolean("natural_madd", s.naturalMadd)
+            putBoolean("keep_screen_on", s.keepScreenOn)
             putString("reciter", s.reciterId)
             putFloat("speed", s.playbackSpeed)
             putInt("repeat", s.ayahRepeatCount)
