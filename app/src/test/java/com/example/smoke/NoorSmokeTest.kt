@@ -1,7 +1,9 @@
 package com.example.smoke
 
 import android.content.Context
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -27,7 +29,7 @@ import java.util.TimeZone
 class NoorSmokeTest {
 
     @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    val compose = createEmptyComposeRule()
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
@@ -54,11 +56,12 @@ class NoorSmokeTest {
 
     @Test
     fun everyScreenOpens() {
-        NoorPreferences.get(context).update { it.copy(hasSeenOnboarding = true) }
+        // First launch shows the dedication intro; entering must open the main app.
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
-        // The intro may still be shown for the first composition; enter the app if so.
-        runCatching { compose.onNodeWithTag("enter_app_from_dua_button").performClick() }
+        compose.onNodeWithTag("enter_app_from_dua_button").performScrollTo().performClick()
         compose.waitForIdle()
+        assertTrue(NoorPreferences.get(context).current.hasSeenOnboarding)
         listOf("nav_reciters", "nav_tarteel_khatmah", "nav_ai_companion", "nav_prayer_adhkar", "nav_mushaf").forEach { tag ->
             compose.onNodeWithTag(tag).performClick()
             compose.waitForIdle()
@@ -67,5 +70,6 @@ class NoorSmokeTest {
         compose.waitForIdle()
         compose.onNodeWithTag("open_settings").performClick()
         compose.waitForIdle()
+        scenario.close()
     }
 }
