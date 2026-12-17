@@ -49,6 +49,7 @@ object AdhanScheduler {
         val settings = NoorPreferences.get(app).current
         val alerts = AlertSettingsStore.get(app).current
         SalawatReminder.schedule(app)
+        runCatching { com.example.widget.NoorWidgets.updateAll(app) }
         val place = settings.place ?: return
         val tz = TimeZone.getTimeZone(place.timeZoneId)
         val now = System.currentTimeMillis()

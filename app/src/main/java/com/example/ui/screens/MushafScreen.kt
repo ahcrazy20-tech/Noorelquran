@@ -842,6 +842,23 @@ private fun AyahActionSheet(
                     context.startActivity(Intent.createChooser(share, "مشاركة الآية"))
                 }
             }
+            Text("مشاركة كصورة مصممة", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                com.example.share.AyahCardStyle.entries.forEach { style ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.verticalGradient(listOf(Color(style.top), Color(style.bottom))))
+                            .border(1.5.dp, Color(style.accent), RoundedCornerShape(12.dp))
+                            .clickable { com.example.share.AyahImageShare.share(context, ref.text, surahName, ref.ayah, style) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(style.arabicName, color = Color(style.text), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(onClick = { onAskAi(surahName) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))

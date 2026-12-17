@@ -138,10 +138,12 @@ object SalawatReminder {
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }
     }
 
-    private val speechAttributes: AudioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
+    private val speechAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
 
     fun speak(context: Context, text: String, onDone: () -> Unit) {
         val main = Handler(Looper.getMainLooper())

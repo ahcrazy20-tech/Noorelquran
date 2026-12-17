@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,18 +84,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
         enableEdgeToEdge()
+        val launch = LaunchRequest(
+            surah = intent?.getIntExtra(com.example.widget.NoorWidgets.EXTRA_OPEN_SURAH, 0) ?: 0,
+            ayah = intent?.getIntExtra(com.example.widget.NoorWidgets.EXTRA_OPEN_AYAH, 0) ?: 0,
+            tab = intent?.getStringExtra(com.example.widget.NoorWidgets.EXTRA_OPEN_TAB)
+        )
         setContent {
             val viewModel: NoorMainViewModel = viewModel()
             val settings by viewModel.settings.collectAsState()
             MyApplicationTheme(themeMode = settings.themeMode) {
-                NoorRootApp(viewModel)
+                NoorRootApp(viewModel, launch)
             }
         }
     }
 }
 
+/** Where a widget or notification asked the app to open. */
+data class LaunchRequest(val surah: Int = 0, val ayah: Int = 0, val tab: String? = null)
+
 @Composable
-fun NoorRootApp(viewModel: NoorMainViewModel) {
+fun NoorRootApp(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRequest()) {
     val settings by viewModel.settings.collectAsState()
     var showIntro by rememberSaveable { mutableStateOf(!settings.hasSeenOnboarding) }
 
@@ -109,20 +118,30 @@ fun NoorRootApp(viewModel: NoorMainViewModel) {
                 showIntro = false
             })
         } else {
-            NoorMainShell(viewModel)
+            NoorMainShell(viewModel, launch)
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoorMainShell(viewModel: NoorMainViewModel) {
+fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRequest()) {
     val aiViewModel: QuranAiCompanionViewModel = viewModel()
     val context = LocalContext.current
     val palette = LocalNoorPalette.current
 
     var destination by rememberSaveable { mutableStateOf(NoorDestination.MUSHAF) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showStats by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(launch) {
+        if (launch.surah > 0) {
+            viewModel.openAyah(launch.surah, launch.ayah.coerceAtLeast(1))
+            destination = NoorDestination.MUSHAF
+        } else if (launch.tab == "prayer") {
+            destination = NoorDestination.PRAYER_ADHKAR
+        }
+    }
 
     val banner by viewModel.statusBannerMessage.collectAsState()
     val nowPlaying by viewModel.nowPlaying.collectAsState()
@@ -199,8 +218,12 @@ fun NoorMainShell(viewModel: NoorMainViewModel) {
         )
     }
 
-    BackHandler(enabled = showSettings || destination != NoorDestination.MUSHAF) {
-        if (showSettings) showSettings = false else destination = NoorDestination.MUSHAF
+    BackHandler(enabled = showSettings || showStats || destination != NoorDestination.MUSHAF) {
+        when {
+            showSettings -> showSettings = false
+            showStats -> showStats = false
+            else -> destination = NoorDestination.MUSHAF
+        }
     }
 
     Scaffold(
@@ -210,7 +233,11 @@ fun NoorMainShell(viewModel: NoorMainViewModel) {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (showSettings) "الإعدادات" else destination.title,
+                        text = when {
+                            showSettings -> "الإعدادات"
+                            showStats -> "إنجازاتي"
+                            else -> destination.title
+                        },
                         fontFamily = AmiriFontFamily,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge,
@@ -218,8 +245,13 @@ fun NoorMainShell(viewModel: NoorMainViewModel) {
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = { showSettings = !showSettings }, modifier = Modifier.testTag("open_settings")) {
+                    IconButton(onClick = { showStats = false; showSettings = !showSettings }, modifier = Modifier.testTag("open_settings")) {
                         Icon(Icons.Default.Settings, contentDescription = "الإعدادات", tint = palette.accent)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showSettings = false; showStats = !showStats }, modifier = Modifier.testTag("open_stats")) {
+                        Icon(Icons.Default.Star, contentDescription = "إنجازاتي", tint = palette.accent)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.background)
@@ -242,7 +274,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel) {
                 NavigationBar(containerColor = palette.surface) {
                     NoorDestination.entries.forEach { item ->
                         NavigationBarItem(
-                            selected = !showSettings && destination == item,
+                            selected = !showSettings && !showStats && destination == item,
                             onClick = {
                                 showSettings = false
                                 destination = item
@@ -267,27 +299,32 @@ fun NoorMainShell(viewModel: NoorMainViewModel) {
             .fillMaxSize()
             .padding(padding)
         AnimatedContent(
-            targetState = if (showSettings) null else destination,
+            targetState = when {
+                showSettings -> "settings"
+                showStats -> "stats"
+                else -> destination.name
+            },
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "destination",
             modifier = contentModifier
         ) { target ->
             when (target) {
-                null -> SettingsScreen(viewModel = viewModel)
-                NoorDestination.MUSHAF -> MushafScreen(
+                "settings" -> SettingsScreen(viewModel = viewModel)
+                "stats" -> com.example.ui.screens.StatsScreen(viewModel = viewModel)
+                NoorDestination.MUSHAF.name -> MushafScreen(
                     viewModel = viewModel,
                     onAskAi = { surahName, ayahNumber, text ->
                         aiViewModel.analyzeAyahStructured(surahName, ayahNumber, text)
                         destination = NoorDestination.AI_COMPANION
                     }
                 )
-                NoorDestination.RECITERS -> RecitersAndDownloadsScreen(viewModel = viewModel)
-                NoorDestination.TARTEEL_KHATMAH -> TarteelAndKhatmahScreen(
+                NoorDestination.RECITERS.name -> RecitersAndDownloadsScreen(viewModel = viewModel)
+                NoorDestination.TARTEEL_KHATMAH.name -> TarteelAndKhatmahScreen(
                     viewModel = viewModel,
                     onOpenMushaf = { destination = NoorDestination.MUSHAF }
                 )
-                NoorDestination.AI_COMPANION -> AiQuranCompanionScreen(aiViewModel = aiViewModel, mainViewModel = viewModel)
-                NoorDestination.PRAYER_ADHKAR -> PrayerAndAdhkarScreen(viewModel = viewModel)
+                NoorDestination.AI_COMPANION.name -> AiQuranCompanionScreen(aiViewModel = aiViewModel, mainViewModel = viewModel)
+                else -> PrayerAndAdhkarScreen(viewModel = viewModel)
             }
         }
     }

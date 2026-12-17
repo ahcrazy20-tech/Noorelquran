@@ -91,6 +91,11 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     private val locationManager = LocationAndQiblaManager(app)
     private val localDao = NoorLocalDatabase.getInstance(app).noorDao()
 
+    private val readingStats = com.example.data.stats.ReadingStats.get(app)
+    val stats: StateFlow<com.example.data.stats.StatsSnapshot> = readingStats.snapshot
+
+    fun refreshStats() = readingStats.refresh()
+
     val firebaseAvailable: Boolean = FirebaseSupport.isConfigured(app)
     private val cloud: NoorFirestoreRepository? =
         FirebaseSupport.firestoreOrNull(app, app.getString(R.string.firestore_database_id))?.let { NoorFirestoreRepository(it) }
@@ -323,6 +328,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     /** Called by the page view when the user swipes to another mushaf page. */
     fun onMushafPageChanged(page: Int) {
         val first = store.page(page).firstOrNull() ?: return
+        readingStats.recordPage(page)
         prefs.update { it.copy(lastPage = page, lastSurah = first.surah, lastAyah = first.ayah) }
         if (first.surah != _selectedSurah.value.number) {
             _selectedSurah.value = surahMeta(first.surah)
@@ -332,6 +338,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun saveReadingPosition(surah: Int, ayah: Int) {
         val v = store.verse(surah, ayah) ?: return
+        readingStats.recordPage(v.page)
         if (prefs.current.lastSurah == surah && prefs.current.lastAyah == ayah) return
         prefs.update { it.copy(lastSurah = surah, lastAyah = ayah, lastPage = v.page) }
     }
@@ -554,6 +561,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         val surah = surahMeta(ayah.surahNumber)
         val reciter = selectedReciter.value
         val id = UUID.randomUUID().toString()
+        readingStats.recordRecitation()
         viewModelScope.launch {
             localDao.insertRecitationSession(
                 LocalRecitationEntity(
@@ -805,6 +813,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun setCounter(id: String, value: Int) {
         prefs.setDailyCounter(dayKey(), id, value)
         _todayCounters.value = _todayCounters.value + (id to value)
+        readingStats.refresh()
     }
 
     fun recordAdhkarCompleted(category: String, zekrTitle: String, count: Int, target: Int) {

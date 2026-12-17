@@ -70,6 +70,10 @@ class NoorSmokeTest {
         compose.waitForIdle()
         compose.onNodeWithTag("open_settings").performClick()
         compose.waitForIdle()
+        compose.onNodeWithTag("open_stats").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("open_stats").performClick()
+        compose.waitForIdle()
         scenario.close()
     }
 }

@@ -51,6 +51,10 @@ class QuranTextStore private constructor(private val context: Context) {
 
     val isLoaded: Boolean get() = verses.isNotEmpty()
 
+    fun verseByGlobal(number: Int): QuranVerse? = verses.getOrNull(number - 1)
+
+    val totalVerses: Int get() = verses.size
+
     suspend fun ensureLoaded() {
         if (verses.isNotEmpty()) return
         loadMutex.withLock {

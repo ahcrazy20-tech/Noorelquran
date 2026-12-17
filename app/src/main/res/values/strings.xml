@@ -9,4 +9,8 @@
     <string name="nav_tarteel_khatmah">الختمة والترتيل</string>
     <string name="nav_ai_companion">المساعد الذكي</string>
     <string name="nav_prayer_adhkar">الصلاة والأذكار</string>
+    <string name="widget_prayer_desc">الصلاة القادمة مع عدّاد تنازلي</string>
+    <string name="widget_ayah_desc">آية اليوم من القرآن الكريم</string>
+    <string name="widget_prayer_label">نور المرتل • الصلاة القادمة</string>
+    <string name="widget_ayah_label">نور المرتل • آية اليوم</string>
 </resources>
