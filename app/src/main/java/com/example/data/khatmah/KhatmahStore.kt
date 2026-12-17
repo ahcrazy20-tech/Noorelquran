@@ -1,0 +1,197 @@
+package com.example.data.khatmah
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.TimeZone
+import kotlin.math.ceil
+
+enum class KhatmahKind(val arabicName: String, val verb: String) {
+    READING("ختمة قراءة", "اقرأ"),
+    LISTENING("ختمة استماع", "استمع إلى"),
+    HIFZ("ختمة حفظ", "احفظ")
+}
+
+const val MUSHAF_PAGES = 604
+
+/**
+ * One khatmah. Pages are tracked individually (not just a counter), so reading out of order,
+ * listening and memorising all count correctly and nothing is counted twice.
+ */
+data class Khatmah(
+    val id: String,
+    val title: String,
+    val kind: KhatmahKind,
+    val startDay: Long,
+    val targetDay: Long,
+    val pages: String = "0".repeat(MUSHAF_PAGES),
+    /** epochDay to pages completed that day. */
+    val log: Map<Long, Int> = emptyMap(),
+    val finishedAt: Long? = null,
+    val lastPage: Int = 0
+) {
+    val done: Int get() = pages.count { it == '1' }
+    val remaining: Int get() = MUSHAF_PAGES - done
+    val isFinished: Boolean get() = finishedAt != null
+    fun hasPage(p: Int): Boolean = p in 1..MUSHAF_PAGES && pages[p - 1] == '1'
+
+    /** First page not yet covered (where to continue). */
+    val nextPage: Int get() = (pages.indexOf('0') + 1).takeIf { it > 0 } ?: MUSHAF_PAGES
+
+    fun daysLeft(today: Long): Int = (targetDay - today + 1).coerceAtLeast(1).toInt()
+
+    /** Today's target, recalculated every day from what is really left: catches up after a missed day, relaxes after reading extra. */
+    fun todayTarget(today: Long): Int {
+        val doneToday = log[today] ?: 0
+        val leftAtStartOfToday = remaining + doneToday
+        return ceil(leftAtStartOfToday.toDouble() / daysLeft(today)).toInt().coerceAtLeast(if (remaining > 0) 1 else 0)
+    }
+
+    fun doneToday(today: Long): Int = log[today] ?: 0
+
+    /** Positive = pages ahead of the ideal straight-line plan, negative = behind. */
+    fun aheadBy(today: Long): Int {
+        val total = (targetDay - startDay + 1).coerceAtLeast(1)
+        val elapsed = (today - startDay + 1).coerceIn(0, total)
+        val expected = (MUSHAF_PAGES * elapsed / total).toInt()
+        return done - expected
+    }
+
+    fun durationDays(): Int? = finishedAt?.let { (epochDayOf(it) - startDay + 1).toInt() }
+}
+
+fun epochDayOf(millis: Long, tz: TimeZone = TimeZone.getDefault()): Long =
+    Math.floorDiv(millis + tz.getOffset(millis), 86_400_000L)
+
+data class KhatmahHistoryStats(val finishedCount: Int, val fastestDays: Int?, val averageDays: Int?, val perYear: Double)
+
+class KhatmahStore private constructor(context: Context) {
+    private val prefs = context.getSharedPreferences("noor_khatmat", Context.MODE_PRIVATE)
+    private val _all = MutableStateFlow(load())
+    val all: StateFlow<List<Khatmah>> = _all.asStateFlow()
+
+    /** Set when a khatmah has just been completed, for the celebration screen. */
+    private val _justFinished = MutableStateFlow<Khatmah?>(null)
+    val justFinished: StateFlow<Khatmah?> = _justFinished.asStateFlow()
+    fun consumeFinished() { _justFinished.value = null }
+
+    val migrated: Boolean get() = prefs.getBoolean("migrated", false)
+    fun setMigrated() = prefs.edit().putBoolean("migrated", true).apply()
+
+    fun create(title: String, kind: KhatmahKind, days: Int, alreadyDonePages: Int = 0, now: Long = System.currentTimeMillis()): Khatmah {
+        val today = epochDayOf(now)
+        val pages = CharArray(MUSHAF_PAGES) { if (it < alreadyDonePages) '1' else '0' }.concatToString()
+        val k = Khatmah(
+            id = "k" + now.toString(36) + (0..999).random(),
+            title = title.ifBlank { kind.arabicName },
+            kind = kind,
+            startDay = today,
+            targetDay = today + days.coerceIn(1, 3650) - 1,
+            pages = pages
+        )
+        save(_all.value + k)
+        return k
+    }
+
+    fun delete(id: String) = save(_all.value.filterNot { it.id == id })
+
+    fun setTargetDay(id: String, targetDay: Long) = save(_all.value.map { if (it.id == id) it.copy(targetDay = targetDay) else it })
+
+    /** Marks [page] in every active khatmah of [kind]. */
+    fun record(kind: KhatmahKind, page: Int, now: Long = System.currentTimeMillis()) {
+        if (page !in 1..MUSHAF_PAGES) return
+        val today = epochDayOf(now)
+        var changed = false
+        val next = _all.value.map { k ->
+            if (k.kind != kind || k.isFinished || k.hasPage(page)) return@map k
+            changed = true
+            val chars = k.pages.toCharArray().also { it[page - 1] = '1' }
+            var updated = k.copy(pages = chars.concatToString(), log = k.log + (today to (k.log[today] ?: 0) + 1), lastPage = page)
+            if (updated.remaining == 0) {
+                updated = updated.copy(finishedAt = now)
+                _justFinished.value = updated
+            }
+            updated
+        }
+        if (changed) save(next)
+    }
+
+    /** Manual adjust: marks the next [count] uncovered pages. */
+    fun advance(id: String, count: Int, now: Long = System.currentTimeMillis()) {
+        repeat(count.coerceIn(1, MUSHAF_PAGES)) {
+            val cur = _all.value.firstOrNull { it.id == id } ?: return
+            if (cur.isFinished) return
+            recordOne(cur, cur.nextPage, now)
+        }
+    }
+
+    private fun recordOne(k: Khatmah, page: Int, now: Long) {
+        val today = epochDayOf(now)
+        if (k.hasPage(page)) return
+        val chars = k.pages.toCharArray().also { it[page - 1] = '1' }
+        var updated = k.copy(pages = chars.concatToString(), log = k.log + (today to (k.log[today] ?: 0) + 1), lastPage = page)
+        if (updated.remaining == 0) {
+            updated = updated.copy(finishedAt = now)
+            _justFinished.value = updated
+        }
+        save(_all.value.map { if (it.id == k.id) updated else it })
+    }
+
+    fun history(now: Long = System.currentTimeMillis()): KhatmahHistoryStats {
+        val finished = _all.value.filter { it.isFinished }
+        val durations = finished.mapNotNull { it.durationDays() }
+        val firstStart = _all.value.minOfOrNull { it.startDay }
+        val years = firstStart?.let { ((epochDayOf(now) - it + 1).coerceAtLeast(30)) / 365.0 } ?: 1.0
+        return KhatmahHistoryStats(
+            finishedCount = finished.size,
+            fastestDays = durations.minOrNull(),
+            averageDays = durations.takeIf { it.isNotEmpty() }?.average()?.toInt(),
+            perYear = if (finished.isEmpty()) 0.0 else finished.size / years.coerceAtLeast(1.0 / 12)
+        )
+    }
+
+    private fun save(list: List<Khatmah>) {
+        _all.value = list
+        val arr = JSONArray()
+        list.forEach { k ->
+            arr.put(JSONObject().apply {
+                put("id", k.id); put("title", k.title); put("kind", k.kind.name)
+                put("start", k.startDay); put("target", k.targetDay); put("pages", k.pages)
+                put("last", k.lastPage)
+                k.finishedAt?.let { put("finished", it) }
+                put("log", JSONObject().apply { k.log.entries.sortedBy { it.key }.takeLast(400).forEach { put(it.key.toString(), it.value) } })
+            })
+        }
+        prefs.edit().putString("list", arr.toString()).apply()
+    }
+
+    private fun load(): List<Khatmah> {
+        val arr = runCatching { JSONArray(prefs.getString("list", "[]")) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val logObj = o.optJSONObject("log")
+            val log = logObj?.keys()?.asSequence()?.associate { it.toLong() to logObj.optInt(it) }.orEmpty()
+            Khatmah(
+                id = o.optString("id"),
+                title = o.optString("title"),
+                kind = KhatmahKind.entries.firstOrNull { it.name == o.optString("kind") } ?: KhatmahKind.READING,
+                startDay = o.optLong("start"),
+                targetDay = o.optLong("target"),
+                pages = o.optString("pages").takeIf { it.length == MUSHAF_PAGES } ?: "0".repeat(MUSHAF_PAGES),
+                log = log,
+                finishedAt = if (o.has("finished")) o.optLong("finished") else null,
+                lastPage = o.optInt("last")
+            )
+        }
+    }
+
+    companion object {
+        @Volatile private var instance: KhatmahStore? = null
+        fun get(context: Context): KhatmahStore = instance ?: synchronized(this) {
+            instance ?: KhatmahStore(context.applicationContext).also { instance = it }
+        }
+    }
+}

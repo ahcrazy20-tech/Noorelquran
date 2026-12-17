@@ -22,7 +22,8 @@ data class AiModel(val provider: AiProvider, val id: String, val displayName: St
     val key: String get() = "${provider.name}:$id"
 }
 
-data class AiTurn(val isUser: Boolean, val text: String)
+/** One message; [imageJpegBase64] attaches a photo (used by the camera mushaf). */
+data class AiTurn(val isUser: Boolean, val text: String, val imageJpegBase64: String? = null)
 
 /** Thrown when a model can't answer. [skipProvider] = the key itself is wrong, so no model of this provider will work. */
 class AiCallException(message: String, val httpCode: Int, val skipProvider: Boolean) : IOException(message)
@@ -154,8 +155,8 @@ object AiClient {
     }
 
     /** One-shot request that must return a JSON object. */
-    suspend fun generateJson(model: AiModel, apiKey: String, systemPrompt: String, prompt: String): JSONObject = withContext(Dispatchers.IO) {
-        val turns = listOf(AiTurn(true, prompt))
+    suspend fun generateJson(model: AiModel, apiKey: String, systemPrompt: String, prompt: String, imageJpegBase64: String? = null): JSONObject = withContext(Dispatchers.IO) {
+        val turns = listOf(AiTurn(true, prompt, imageJpegBase64))
         val request = when (model.provider) {
             AiProvider.GEMINI -> Request.Builder()
                 .url("$GEMINI_BASE/models/${model.id}:generateContent")
@@ -186,7 +187,11 @@ object AiClient {
         put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
         put("contents", JSONArray().apply {
             turns.forEach { t ->
-                put(JSONObject().put("role", if (t.isUser) "user" else "model").put("parts", JSONArray().put(JSONObject().put("text", t.text))))
+                val parts = JSONArray().put(JSONObject().put("text", t.text))
+                t.imageJpegBase64?.let { img ->
+                    parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", img)))
+                }
+                put(JSONObject().put("role", if (t.isUser) "user" else "model").put("parts", parts))
             }
         })
         put("generationConfig", JSONObject().apply {
@@ -202,7 +207,12 @@ object AiClient {
         put("temperature", if (jsonOutput) 0.4 else 0.7)
         put("messages", JSONArray().apply {
             put(JSONObject().put("role", "system").put("content", system))
-            turns.forEach { t -> put(JSONObject().put("role", if (t.isUser) "user" else "assistant").put("content", t.text)) }
+            turns.forEach { t ->
+                val content: Any = if (t.imageJpegBase64 == null) t.text else JSONArray()
+                    .put(JSONObject().put("type", "text").put("text", t.text))
+                    .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${t.imageJpegBase64}")))
+                put(JSONObject().put("role", if (t.isUser) "user" else "assistant").put("content", content))
+            }
         })
         if (jsonOutput) put("response_format", JSONObject().put("type", "json_object"))
     }
