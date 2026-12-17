@@ -1,0 +1,363 @@
+package com.example.data.ai
+
+import android.app.ActivityManager
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.StatFs
+import android.util.Log
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.SamplerConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+/** A model that runs fully on the phone through LiteRT-LM (no key, no internet after download). */
+data class LocalModelSpec(
+    val id: String,
+    val title: String,
+    val description: String,
+    val fileName: String,
+    val url: String,
+    val approxBytes: Long,
+    /** Minimum total RAM (bytes) we recommend for this model. */
+    val minRamBytes: Long
+)
+
+object LocalModels {
+    val QWEN_1_5B = LocalModelSpec(
+        id = "qwen2.5-1.5b",
+        title = "Qwen 2.5 (1.5B) • موصى به",
+        description = "أفضل توازن بين الفهم بالعربي والسرعة. حوالي ١٫٦ جيجا، يحتاج موبايل رامات ٦ جيجا أو أكثر.",
+        fileName = "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+        url = "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm?download=true",
+        approxBytes = 1_600_000_000L,
+        minRamBytes = 5_000_000_000L
+    )
+    val all = listOf(QWEN_1_5B)
+}
+
+/**
+ * On-device AI: downloads one model file, loads it lazily with LiteRT-LM and answers prompts
+ * without a key or internet. Used automatically when there is no cloud key, no internet, or
+ * the cloud models all fail (and always, if the user prefers it).
+ */
+class LocalAi private constructor(context: Context) {
+
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("local_ai", Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dir = File(app.filesDir, "models").apply { mkdirs() }
+
+    sealed interface Status {
+        data object NotDownloaded : Status
+        data class Downloading(val downloaded: Long, val total: Long) : Status {
+            val percent: Int get() = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
+        }
+        data class Paused(val downloaded: Long, val total: Long, val error: String?) : Status
+        data class Ready(val file: File) : Status
+    }
+
+    enum class EngineState { Idle, Loading, Loaded, Failed }
+
+    private val _status = MutableStateFlow<Status>(Status.NotDownloaded)
+    val status: StateFlow<Status> = _status.asStateFlow()
+
+    private val _engineState = MutableStateFlow(EngineState.Idle)
+    val engineState: StateFlow<EngineState> = _engineState.asStateFlow()
+
+    private val _preferLocal = MutableStateFlow(prefs.getBoolean(KEY_PREFER_LOCAL, false))
+    /** Use the phone model first even when a cloud key and internet are available. */
+    val preferLocal: StateFlow<Boolean> = _preferLocal.asStateFlow()
+
+    private val _useGpu = MutableStateFlow(prefs.getBoolean(KEY_GPU, false))
+    val useGpu: StateFlow<Boolean> = _useGpu.asStateFlow()
+
+    private var downloadJob: Job? = null
+    private var idleJob: Job? = null
+    private val engineLock = Mutex()
+    private var engine: Engine? = null
+    @Volatile private var lastError: String? = null
+
+    val spec: LocalModelSpec get() = LocalModels.all.firstOrNull { it.id == prefs.getString(KEY_MODEL, null) } ?: LocalModels.QWEN_1_5B
+
+    val isReady: Boolean get() = _status.value is Status.Ready
+    val lastEngineError: String? get() = lastError
+    val label: String get() = "على الجهاز • " + (modelFile()?.name?.substringBefore('_')?.substringBefore(".litertlm") ?: spec.title)
+
+    init { refreshStatus() }
+
+    private fun partFile() = File(dir, spec.fileName + ".part")
+
+    /** The ready model file: the downloaded one or one the user imported. */
+    fun modelFile(): File? = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".litertlm") && it.length() > 50_000_000L }
+        ?.maxByOrNull { it.lastModified() }
+
+    fun refreshStatus() {
+        if (downloadJob?.isActive == true) return
+        val ready = modelFile()
+        _status.value = when {
+            ready != null -> Status.Ready(ready)
+            partFile().exists() -> Status.Paused(partFile().length(), prefs.getLong(KEY_TOTAL, spec.approxBytes), null)
+            else -> Status.NotDownloaded
+        }
+    }
+
+    fun freeSpaceBytes(): Long = runCatching { StatFs(dir.path).availableBytes }.getOrDefault(-1L)
+
+    fun totalRamBytes(): Long = runCatching {
+        val info = ActivityManager.MemoryInfo()
+        (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+        info.totalMem
+    }.getOrDefault(-1L)
+
+    fun setPreferLocal(value: Boolean) {
+        prefs.edit().putBoolean(KEY_PREFER_LOCAL, value).apply()
+        _preferLocal.value = value
+    }
+
+    fun setUseGpu(value: Boolean) {
+        prefs.edit().putBoolean(KEY_GPU, value).apply()
+        _useGpu.value = value
+        scope.launch { unload() }
+    }
+
+    // ------------------------------------------------------------------ download
+
+    fun startDownload() {
+        if (downloadJob?.isActive == true || isReady) return
+        downloadJob = scope.launch {
+            val part = partFile()
+            var total = prefs.getLong(KEY_TOTAL, spec.approxBytes)
+            try {
+                val have = if (part.exists()) part.length() else 0L
+                val need = (total - have).coerceAtLeast(0L) + 200_000_000L
+                val free = freeSpaceBytes()
+                if (free in 0 until need) {
+                    _status.value = Status.Paused(have, total, "المساحة الفاضية مش كفاية: محتاج حوالي ${gb(need)} جيجا")
+                    return@launch
+                }
+                _status.value = Status.Downloading(have, total)
+                val request = Request.Builder().url(spec.url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+                http.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("الخادم رد بـ ${resp.code}")
+                    val body = resp.body ?: throw IllegalStateException("رد فاضي من الخادم")
+                    val append = resp.code == 206 && have > 0
+                    val start = if (append) have else 0L
+                    val len = body.contentLength()
+                    if (len > 0) {
+                        total = start + len
+                        prefs.edit().putLong(KEY_TOTAL, total).apply()
+                    }
+                    var done = start
+                    var lastEmit = 0L
+                    FileOutputStream(part, append).use { out ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(256 * 1024)
+                            while (isActive) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                done += n
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmit > 400) {
+                                    lastEmit = now
+                                    _status.value = Status.Downloading(done, total)
+                                }
+                            }
+                        }
+                    }
+                    if (!isActive) return@launch
+                    if (total > 0 && done < total) throw IllegalStateException("التنزيل اتقطع، اضغط استكمال")
+                }
+                val target = File(dir, spec.fileName)
+                if (!part.renameTo(target)) throw IllegalStateException("تعذر حفظ ملف الموديل")
+                prefs.edit().putString(KEY_MODEL, spec.id).apply()
+                _status.value = Status.Ready(target)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _status.value = Status.Paused(part.length(), total, null)
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "download failed", e)
+                _status.value = Status.Paused(part.length(), total, e.message ?: "تعذر التنزيل")
+            }
+        }
+    }
+
+    fun pauseDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        _status.value = Status.Paused(partFile().length(), prefs.getLong(KEY_TOTAL, spec.approxBytes), null)
+    }
+
+    /** Copies a .litertlm file the user picked (e.g. downloaded on a computer) into the app. */
+    suspend fun importModel(uri: Uri): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.endsWith(".litertlm") } ?: "imported.litertlm"
+            val tmp = File(dir, "$name.import")
+            app.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(tmp).use { input.copyTo(it, 1024 * 1024) } }
+                ?: throw IllegalStateException("تعذر فتح الملف")
+            if (tmp.length() < 50_000_000L) { tmp.delete(); throw IllegalStateException("الملف صغير جداً، اختار ملف موديل ‎.litertlm") }
+            unload()
+            dir.listFiles()?.filter { it.name.endsWith(".litertlm") }?.forEach { it.delete() }
+            val target = File(dir, name)
+            tmp.renameTo(target)
+            _status.value = Status.Ready(target)
+            target
+        }
+    }
+
+    fun deleteModel() {
+        downloadJob?.cancel()
+        scope.launch {
+            unload()
+            dir.listFiles()?.forEach { it.delete() }
+            prefs.edit().remove(KEY_TOTAL).apply()
+            _status.value = Status.NotDownloaded
+        }
+    }
+
+    // ------------------------------------------------------------------ inference
+
+    private suspend fun engine(): Engine = engineLock.withLock {
+        engine?.let { return@withLock it }
+        val file = modelFile() ?: throw IllegalStateException("الموديل المحلي مش متنزّل")
+        _engineState.value = EngineState.Loading
+        try {
+            val created = withContext(Dispatchers.IO) {
+                fun build(gpu: Boolean) = Engine(
+                    EngineConfig(
+                        modelPath = file.absolutePath,
+                        backend = if (gpu) Backend.GPU() else Backend.CPU(),
+                        cacheDir = app.cacheDir.path
+                    )
+                ).also { it.initialize() }
+                if (_useGpu.value) runCatching { build(true) }.getOrElse {
+                    Log.w(TAG, "GPU init failed, falling back to CPU", it)
+                    build(false)
+                } else build(false)
+            }
+            engine = created
+            _engineState.value = EngineState.Loaded
+            lastError = null
+            created
+        } catch (e: Throwable) {
+            _engineState.value = EngineState.Failed
+            lastError = e.message
+            throw IllegalStateException("تعذر تشغيل الموديل على الجهاز: ${e.message}", e)
+        }
+    }
+
+    private fun scheduleIdleUnload() {
+        idleJob?.cancel()
+        idleJob = scope.launch {
+            delay(IDLE_UNLOAD_MS)
+            unload()
+        }
+    }
+
+    suspend fun unload() {
+        engineLock.withLock {
+            runCatching { engine?.close() }
+            engine = null
+            if (_engineState.value != EngineState.Failed) _engineState.value = EngineState.Idle
+        }
+    }
+
+    /** Warm the engine up in the background so the first answer is faster. */
+    fun warmUp() {
+        if (!isReady) return
+        scope.launch { runCatching { engine() }; scheduleIdleUnload() }
+    }
+
+    /**
+     * Generates an answer. [onDelta] receives the text as it grows (full text so far).
+     * Runs one generation at a time.
+     */
+    suspend fun generate(system: String, prompt: String, temperature: Double = 0.4, onText: (String) -> Unit = {}): String {
+        idleJob?.cancel()
+        val eng = engine()
+        return try {
+            generationLock.withLock {
+                withContext(Dispatchers.IO) {
+                    eng.createConversation(
+                        ConversationConfig(
+                            systemInstruction = Contents.of(system),
+                            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature)
+                        )
+                    ).use { conversation ->
+                        val sb = StringBuilder()
+                        conversation.sendMessageAsync(prompt).collect { msg ->
+                            sb.append(msg.toString()) // each message is a new chunk
+                            onText(cleanOutput(sb.toString()))
+                        }
+                        cleanOutput(sb.toString())
+                    }
+                }
+            }
+        } finally {
+            scheduleIdleUnload()
+        }
+    }
+
+    suspend fun generateJson(system: String, prompt: String): JSONObject {
+        val text = generate(system + "\nأجب بكائن JSON صالح فقط بدون أي شرح قبله أو بعده.", prompt, temperature = 0.2)
+        return AiClient.parseJsonLoosely(text) ?: throw IllegalStateException("الموديل المحلي لم يرجع JSON صالح")
+    }
+
+    private val generationLock = Mutex()
+
+    private fun cleanOutput(s: String): String =
+        s.replace(Regex("<think>[\\s\\S]*?</think>"), "").replace("<|im_end|>", "").replace("<end_of_turn>", "").trimStart()
+
+    companion object {
+        private const val TAG = "LocalAi"
+        private const val KEY_PREFER_LOCAL = "prefer_local"
+        private const val KEY_GPU = "use_gpu"
+        private const val KEY_MODEL = "model_id"
+        private const val KEY_TOTAL = "total_bytes"
+        private const val IDLE_UNLOAD_MS = 4 * 60_000L
+
+        private val http by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+        }
+
+        fun gb(bytes: Long): String = String.format(java.util.Locale.US, "%.1f", bytes / 1_000_000_000.0)
+
+        @Volatile private var instance: LocalAi? = null
+        fun get(context: Context): LocalAi = instance ?: synchronized(this) {
+            instance ?: LocalAi(context).also { instance = it }
+        }
+
+        fun isOnline(context: Context): Boolean = runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(true)
+    }
+}

@@ -228,7 +228,7 @@ object AiClient {
         }
     }
 
-    private fun parseJsonLoosely(text: String): JSONObject? {
+    internal fun parseJsonLoosely(text: String): JSONObject? {
         val trimmed = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         runCatching { return JSONObject(trimmed) }
         val start = trimmed.indexOf('{')

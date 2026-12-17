@@ -115,7 +115,21 @@ object ArabicText {
             return if (w.size < 2) w.toSet() else w.zipWithNext { a, b -> "$a $b" }.toSet()
         }
         val t = grams(target)
-        if (t.size < 3) return emptyList()
+        if (t.size < 3) {
+            // Very short ayat (الم، حم، طسم، والضحى…): the same ayah elsewhere, or (for two or more
+            // words) an ayah that opens with exactly these words.
+            val n = normalize(target)
+            if (n.isBlank()) return emptyList()
+            val multiWord = n.contains(' ')
+            return all.asSequence().mapIndexedNotNull { i, other ->
+                val o = normalize(other)
+                when {
+                    o == n -> i to 1.0
+                    multiWord && (o.startsWith("$n ") || o.endsWith(" $n")) -> i to 0.8
+                    else -> null
+                }
+            }.sortedByDescending { it.second }.take(limit + 1).toList()
+        }
         return all.asSequence().mapIndexedNotNull { i, other ->
             val o = grams(other)
             if (o.isEmpty()) return@mapIndexedNotNull null
