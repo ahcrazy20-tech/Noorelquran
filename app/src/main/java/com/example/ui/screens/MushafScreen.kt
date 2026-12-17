@@ -900,6 +900,39 @@ private fun AyahActionSheet(
                 )
                 else -> Text(tafsir.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = palette.text, modifier = Modifier.padding(top = 6.dp))
             }
+            SimilarAyatSection(ref, viewModel, palette, onOpen = { s, a ->
+                onDismiss()
+                viewModel.openAyah(s, a)
+            })
+        }
+    }
+}
+
+/** Mutashabihat: ayat with nearly identical wording, a classic stumbling point when memorising. */
+@Composable
+private fun SimilarAyatSection(ref: AyahRef, viewModel: NoorMainViewModel, palette: NoorPalette, onOpen: (Int, Int) -> Unit) {
+    var similar by remember(ref) { mutableStateOf<List<com.example.data.quran.QuranVerse>?>(null) }
+    LaunchedEffect(ref) { similar = viewModel.similarAyat(ref.surah, ref.ayah) }
+    Spacer(modifier = Modifier.height(14.dp))
+    Text("آيات متشابهة (للحُفّاظ)", style = MaterialTheme.typography.titleSmall, color = palette.accent)
+    val list = similar
+    when {
+        list == null -> CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(22.dp), color = palette.accent, strokeWidth = 2.dp)
+        list.isEmpty() -> Text("لا توجد آيات شديدة الشبه بهذه الآية.", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary, modifier = Modifier.padding(top = 4.dp))
+        else -> list.forEach { v ->
+            val name = QuranStaticCatalog.allSurahs.firstOrNull { it.number == v.surah }?.nameArabic.orEmpty()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.card)
+                    .clickable { onOpen(v.surah, v.ayah) }
+                    .padding(10.dp)
+            ) {
+                Text("$name • ${arabicNumber(v.ayah)} • صفحة ${arabicNumber(v.page)}", style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                Text(v.text, fontFamily = AmiriFontFamily, fontSize = 17.sp, color = palette.text, maxLines = 3)
+            }
         }
     }
 }

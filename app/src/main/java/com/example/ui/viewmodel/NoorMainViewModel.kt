@@ -990,6 +990,142 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // =====================================================================
+    // HIFZ (spaced repetition) & MUTASHABIHAT
+    // =====================================================================
+
+    private val hifzStore = com.example.data.hifz.HifzStore.get(app)
+    val hifz: StateFlow<com.example.data.hifz.HifzState> = hifzStore.state
+
+    fun pagesOfSurah(surah: Int): List<Int> = store.surah(surah).map { it.page }.distinct()
+
+    fun pagesOfJuz(juz: Int): List<Int> {
+        val starts = com.example.data.stats.ReadingStats.JUZ_START_PAGES
+        val start = starts[juz - 1]
+        val end = if (juz == 30) 604 else starts[juz] - 1
+        return (start..end).toList()
+    }
+
+    fun markMemorized(pages: List<Int>) {
+        hifzStore.addPages(pages)
+        _statusBannerMessage.value = "أُضيفت ${pages.size} صفحة لجدول المراجعة — سنذكّرك بكل صفحة قبل أن تُنسى بإذن الله"
+    }
+
+    fun unmarkMemorized(pages: List<Int>) = hifzStore.removePages(pages)
+
+    fun reviewHifzPage(page: Int, grade: com.example.data.hifz.ReviewGrade) {
+        hifzStore.review(page, grade)
+        readingStats.recordPage(page)
+    }
+
+    /** Ayat that resemble the given one (excluding itself), computed on the device. */
+    suspend fun similarAyat(surah: Int, ayah: Int): List<QuranVerse> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        store.ensureLoaded()
+        val target = store.verse(surah, ayah) ?: return@withContext emptyList()
+        val all = (1..store.totalVerses).mapNotNull { store.verseByGlobal(it) }
+        ArabicText.similarAyat(target.text, all.map { it.text })
+            .map { all[it.first] }
+            .filterNot { it.surah == surah && it.ayah == ayah }
+            .take(6)
+    }
+
+    // =====================================================================
+    // FOLLOW-ALONG RECITATION (the mushaf follows your voice)
+    // =====================================================================
+
+    data class FollowState(
+        val active: Boolean = false,
+        val surah: Int = 1,
+        val ayah: Int = 1,
+        val words: List<String> = emptyList(),
+        /** 0 = not yet, 1 = recited, 2 = skipped. */
+        val status: List<Int> = emptyList(),
+        val completedAyat: Int = 0,
+        val skippedWords: Int = 0
+    )
+
+    private val _follow = MutableStateFlow(FollowState())
+    val follow: StateFlow<FollowState> = _follow.asStateFlow()
+    private var followConsumed = 0
+
+    private fun followLoad(surah: Int, ayah: Int, base: FollowState): FollowState {
+        val v = store.verse(surah, ayah) ?: return base.copy(active = false)
+        val words = ArabicText.words(v.text)
+        return base.copy(surah = surah, ayah = ayah, words = words, status = List(words.size) { 0 })
+    }
+
+    fun startFollowAlong(surah: Int, ayah: Int) {
+        player.pause()
+        stopLiveVoiceRecitation()
+        _follow.value = followLoad(surah, ayah, FollowState(active = true))
+        followListen()
+    }
+
+    fun stopFollowAlong() {
+        _follow.value = _follow.value.copy(active = false)
+        speech.stop()
+        _micLevel.value = 0f
+    }
+
+    private fun followListen() {
+        if (!_follow.value.active) return
+        followConsumed = 0
+        speech.start(
+            onPartial = { followProcess(it) },
+            onFinal = { text ->
+                followProcess(text)
+                followConsumed = 0
+                if (_follow.value.active) viewModelScope.launch { delay(150); followListen() }
+            },
+            onError = { err ->
+                _statusBannerMessage.value = err
+                stopFollowAlong()
+            },
+            onLevel = { _micLevel.value = it },
+            onErrorCode = { code ->
+                val silent = code == android.speech.SpeechRecognizer.ERROR_NO_MATCH ||
+                    code == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    code == android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                if (silent && _follow.value.active) viewModelScope.launch { delay(250); followListen() }
+                silent
+            }
+        )
+    }
+
+    private fun followProcess(text: String) {
+        val heard = ArabicText.words(text)
+        if (heard.size <= followConsumed) return
+        val fresh = heard.drop(followConsumed)
+        followConsumed = heard.size
+        var st = _follow.value
+        for (h in fresh) {
+            if (!st.active) break
+            val pointer = st.status.indexOfFirst { it == 0 }.let { if (it < 0) st.words.size else it }
+            val window = (pointer until minOf(st.words.size, pointer + 4))
+            val hit = window.firstOrNull { ArabicText.sameWord(st.words[it], h) } ?: continue
+            val newStatus = st.status.toMutableList()
+            var skipped = 0
+            for (k in pointer until hit) { newStatus[k] = 2; skipped++ }
+            newStatus[hit] = 1
+            st = st.copy(status = newStatus, skippedWords = st.skippedWords + skipped)
+            if (newStatus.none { it == 0 }) {
+                // Ayah finished: move on, keep the mushaf in sync and count it.
+                val v = store.verse(st.surah, st.ayah)
+                v?.let { readingStats.recordPage(it.page) }
+                val next = store.verseByGlobal((v?.globalNumber ?: 0) + 1)
+                if (next == null) {
+                    st = st.copy(active = false, completedAyat = st.completedAyat + 1)
+                    speech.stop()
+                    _statusBannerMessage.value = "ما شاء الله! أتممت التلاوة حتى آخر المصحف"
+                } else {
+                    st = followLoad(next.surah, next.ayah, st.copy(completedAyat = st.completedAyat + 1))
+                    openAyah(next.surah, next.ayah)
+                }
+            }
+        }
+        _follow.value = st
+    }
+
     fun clearBannerMessage() {
         _statusBannerMessage.value = null
     }

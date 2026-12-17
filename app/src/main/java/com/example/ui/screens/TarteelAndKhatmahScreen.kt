@@ -135,6 +135,10 @@ fun TarteelAndKhatmahScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Un
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // ===================== Memorization & follow-along =====================
+        item { HifzCardSection(viewModel, palette) }
+        item { FollowAlongSection(viewModel, palette) }
+
         // ===================== Recitation practice =====================
         item {
             NoorCard(highlighted = isListening) {
