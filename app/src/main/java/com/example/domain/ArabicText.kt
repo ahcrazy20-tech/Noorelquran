@@ -101,6 +101,31 @@ object ArabicText {
         return RecitationMatch((matched * 100) / countable.size, flags.toList())
     }
 
+    /** Fuzzy comparison of two words after normalization (used by follow-along recitation). */
+    fun sameWord(expected: String, heard: String): Boolean =
+        wordsMatch(normalize(expected).replace(" ", ""), normalize(heard).replace(" ", ""))
+
+    /**
+     * Ayat that look alike (mutashabihat): word-bigram overlap with [target] against every ayah.
+     * Returns indexes into [all] with a similarity score, best first.
+     */
+    fun similarAyat(target: String, all: List<String>, minScore: Double = 0.45, limit: Int = 8): List<Pair<Int, Double>> {
+        fun grams(text: String): Set<String> {
+            val w = normalize(text).split(' ').filter { it.isNotBlank() }
+            return if (w.size < 2) w.toSet() else w.zipWithNext { a, b -> "$a $b" }.toSet()
+        }
+        val t = grams(target)
+        if (t.size < 3) return emptyList()
+        return all.asSequence().mapIndexedNotNull { i, other ->
+            val o = grams(other)
+            if (o.isEmpty()) return@mapIndexedNotNull null
+            val inter = t.count { it in o }
+            if (inter < 2) return@mapIndexedNotNull null
+            val score = inter.toDouble() / minOf(t.size, o.size)
+            if (score >= minScore) i to score else null
+        }.sortedByDescending { it.second }.take(limit + 1).toList()
+    }
+
     private fun wordsMatch(a: String, b: String): Boolean {
         if (a.isEmpty() || b.isEmpty()) return false
         if (a == b) return true

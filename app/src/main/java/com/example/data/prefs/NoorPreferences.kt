@@ -34,6 +34,7 @@ data class NoorSettings(
     val displayMode: MushafDisplayMode = MushafDisplayMode.AYAH_BY_AYAH,
     val tafsirSource: TafsirSource = TafsirSource.MUYASSAR,
     val showTafsirByDefault: Boolean = true,
+    val tajweedColors: Boolean = false,
     val reciterId: String = "ar.alafasy",
     val playbackSpeed: Float = 1f,
     val ayahRepeatCount: Int = 1,
@@ -96,6 +97,7 @@ class NoorPreferences private constructor(context: Context) {
             displayMode = enumOr(prefs.getString("display_mode", null), d.displayMode),
             tafsirSource = enumOr(prefs.getString("tafsir", null), d.tafsirSource),
             showTafsirByDefault = prefs.getBoolean("show_tafsir", d.showTafsirByDefault),
+            tajweedColors = prefs.getBoolean("tajweed", d.tajweedColors),
             reciterId = prefs.getString("reciter", null) ?: d.reciterId,
             playbackSpeed = prefs.getFloat("speed", d.playbackSpeed),
             ayahRepeatCount = prefs.getInt("repeat", d.ayahRepeatCount),
@@ -124,6 +126,7 @@ class NoorPreferences private constructor(context: Context) {
             putString("display_mode", s.displayMode.name)
             putString("tafsir", s.tafsirSource.name)
             putBoolean("show_tafsir", s.showTafsirByDefault)
+            putBoolean("tajweed", s.tajweedColors)
             putString("reciter", s.reciterId)
             putFloat("speed", s.playbackSpeed)
             putInt("repeat", s.ayahRepeatCount)

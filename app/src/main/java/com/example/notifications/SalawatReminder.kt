@@ -1,0 +1,224 @@
+package com.example.notifications
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.example.R
+import com.example.data.prefs.NoorPreferences
+import java.util.Calendar
+import java.util.Locale
+
+/** One way of sending blessings on the Prophet ﷺ, shown in the reminder and (short ones) spoken aloud. */
+data class SalawatPhrase(val spoken: String, val display: String)
+
+/**
+ * Periodic reminders to send blessings on the Prophet ﷺ, with a spoken voice, a recording of the
+ * user's choice, or silently. Active hours, interval and a Friday boost are configurable.
+ */
+object SalawatReminder {
+
+    private const val REQUEST_CODE = 400
+    private const val NOTIFICATION_ID = 7400
+    const val ACTION_FIRE = "com.example.noor.SALAWAT"
+    const val ACTION_DONE = "com.example.noor.SALAWAT_DONE"
+    const val COUNTER_KEY = "salawat"
+
+    val phrases = listOf(
+        SalawatPhrase("صَلُّوا عَلَى رَسُولِ اللَّه", "صلّوا على رسول الله ﷺ"),
+        SalawatPhrase("اللَّهُمَّ صَلِّ وَسَلِّمْ وَبَارِكْ عَلَى نَبِيِّنَا مُحَمَّد", "اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ"),
+        SalawatPhrase("صَلَّى اللَّهُ عَلَيْهِ وَسَلَّم", "صلى الله عليه وسلم"),
+        SalawatPhrase(
+            "اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّد",
+            "اللهم صلِّ على محمد وعلى آل محمد، كما صليت على إبراهيم وعلى آل إبراهيم، إنك حميد مجيد"
+        )
+    )
+
+    val virtues = listOf(
+        "«مَن صلَّى عليَّ صلاةً صلَّى اللهُ عليه بها عشرًا» — رواه مسلم",
+        "«إنَّ أولى الناسِ بي يومَ القيامةِ أكثرُهم عليَّ صلاةً» — رواه الترمذي وحسّنه",
+        "«البخيلُ مَن ذُكِرتُ عنده فلم يُصلِّ عليَّ» — رواه الترمذي وصححه",
+        "﴿إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ۚ يَا أَيُّهَا الَّذِينَ آمَنُوا صَلُّوا عَلَيْهِ وَسَلِّمُوا تَسْلِيمًا﴾ [الأحزاب: 56]"
+    )
+
+    private const val FRIDAY_VIRTUE = "«أكثِروا عليَّ من الصلاةِ يومَ الجمعةِ وليلةَ الجمعةِ» — رواه البيهقي وحسّنه الألباني"
+
+    /** Next reminder time from [now], honoring active hours and the Friday boost. */
+    fun nextTime(s: AlertSettings, now: Long = System.currentTimeMillis()): Long {
+        val cal = Calendar.getInstance().apply { timeInMillis = now }
+        val friday = cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+        val interval = (if (friday && s.salawatFridayBoost) s.salawatIntervalMinutes / 2 else s.salawatIntervalMinutes).coerceAtLeast(10)
+        cal.add(Calendar.MINUTE, interval)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val start = s.salawatStartHour.coerceIn(0, 23)
+        val end = s.salawatEndHour.coerceIn(start + 1, 24)
+        if (hour < start || hour >= end) {
+            if (hour >= end) cal.add(Calendar.DAY_OF_YEAR, 1)
+            cal.set(Calendar.HOUR_OF_DAY, start)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    fun schedule(context: Context) {
+        val app = context.applicationContext
+        val am = app.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(
+            app, REQUEST_CODE, Intent(app, SalawatReceiver::class.java).setAction(ACTION_FIRE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        am.cancel(pi)
+        val s = AlertSettingsStore.get(app).current
+        if (!s.salawatEnabled) return
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextTime(s), pi)
+    }
+
+    private fun dayKey(): String {
+        val c = Calendar.getInstance()
+        return "%04d%02d%02d".format(Locale.US, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+    }
+
+    fun todayCount(context: Context): Int = NoorPreferences.get(context).dailyCounter(dayKey(), COUNTER_KEY)
+
+    fun addToToday(context: Context, amount: Int = 1) {
+        NoorPreferences.get(context).setDailyCounter(dayKey(), COUNTER_KEY, todayCount(context) + amount)
+    }
+
+    /** Shows the reminder and plays the voice. Calls [onDone] when the sound finished. */
+    fun fire(context: Context, onDone: () -> Unit) {
+        val s = AlertSettingsStore.get(context).current
+        val phrase = phrases.random()
+        val friday = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+        val virtue = if (friday) FRIDAY_VIRTUE else virtues.random()
+        notify(context, phrase, virtue, friday)
+
+        val audio = context.getSystemService(AudioManager::class.java)
+        val ringerNormal = audio == null || audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
+        val inCall = audio?.mode == AudioManager.MODE_IN_CALL || audio?.mode == AudioManager.MODE_IN_COMMUNICATION
+        if (!ringerNormal || inCall) return onDone()
+        when (s.salawatVoice) {
+            SalawatVoice.SILENT -> onDone()
+            SalawatVoice.CUSTOM -> playClip(context, s.salawatCustomUri?.let(Uri::parse), onDone) { speak(context, phrase.spoken, onDone) }
+            SalawatVoice.SPOKEN -> speak(context, phrase.spoken, onDone)
+        }
+    }
+
+    private fun notify(context: Context, phrase: SalawatPhrase, virtue: String, friday: Boolean) {
+        NoorNotifications.ensureChannels(context)
+        if (!NoorNotifications.canPost(context)) return
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: Intent().setClassName(context, "com.example.MainActivity")
+        val done = PendingIntent.getBroadcast(
+            context, REQUEST_CODE + 1, Intent(context, SalawatReceiver::class.java).setAction(ACTION_DONE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val count = todayCount(context)
+        val n = NotificationCompat.Builder(context, NoorNotifications.CHANNEL_SALAWAT)
+            .setSmallIcon(R.drawable.ic_stat_noor)
+            .setColor(0xFF2CE5B5.toInt())
+            .setContentTitle(if (friday) "🌙 جمعة مباركة — أكثِر من الصلاة على النبي ﷺ" else phrase.display)
+            .setContentText(virtue)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${phrase.display}\n\n$virtue\n\nصلّيت اليوم: $count"))
+            .setContentIntent(PendingIntent.getActivity(context, REQUEST_CODE + 2, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .addAction(0, "صلّيتُ عليه ﷺ", done)
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }
+    }
+
+    private val speechAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
+    fun speak(context: Context, text: String, onDone: () -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        var tts: TextToSpeech? = null
+        var finished = false
+        val finish = {
+            if (!finished) {
+                finished = true
+                main.removeCallbacksAndMessages(null)
+                runCatching { tts?.shutdown() }
+                onDone()
+            }
+        }
+        main.postDelayed({ finish() }, 9_000L)
+        tts = TextToSpeech(context.applicationContext) { status ->
+            val engine = tts
+            if (status != TextToSpeech.SUCCESS || engine == null) return@TextToSpeech finish()
+            val arabic = Locale.forLanguageTag("ar")
+            val available = engine.isLanguageAvailable(arabic) >= TextToSpeech.LANG_AVAILABLE
+            if (!available) return@TextToSpeech finish()
+            engine.language = arabic
+            engine.setSpeechRate(0.85f)
+            engine.setAudioAttributes(speechAttributes)
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { main.post { finish() } }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) { main.post { finish() } }
+            })
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "salawat")
+        }
+    }
+
+    private fun playClip(context: Context, uri: Uri?, onDone: () -> Unit, fallback: () -> Unit) {
+        if (uri == null) return fallback()
+        val main = Handler(Looper.getMainLooper())
+        var done = false
+        var player: MediaPlayer? = null
+        val finish = {
+            if (!done) {
+                done = true
+                main.removeCallbacksAndMessages(null)
+                runCatching { player?.release() }
+                onDone()
+            }
+        }
+        try {
+            player = MediaPlayer().apply {
+                setAudioAttributes(speechAttributes)
+                setDataSource(context, uri)
+                setOnCompletionListener { finish() }
+                setOnErrorListener { _, _, _ -> finish(); true }
+                prepare()
+                start()
+            }
+            main.postDelayed({ finish() }, 9_000L)
+        } catch (e: Exception) {
+            runCatching { player?.release() }
+            fallback()
+        }
+    }
+}
+
+class SalawatReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            SalawatReminder.ACTION_DONE -> {
+                SalawatReminder.addToToday(context)
+                NotificationManagerCompat.from(context).cancel(7400)
+            }
+            else -> {
+                val pending = goAsync()
+                SalawatReminder.schedule(context)
+                SalawatReminder.fire(context.applicationContext) { runCatching { pending.finish() } }
+            }
+        }
+    }
+}

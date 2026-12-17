@@ -1,0 +1,107 @@
+package com.example.notifications
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class SalawatVoice(val arabicName: String) {
+    SPOKEN("صوت يقول الصلاة على النبي"),
+    CUSTOM("تسجيل من اختيارك"),
+    SILENT("إشعار بدون صوت")
+}
+
+data class AlertSettings(
+    /** [SOUND_SYSTEM] = phone alarm tone, [SOUND_CUSTOM] = adhan file picked by the user. */
+    val adhanSound: String = SOUND_SYSTEM,
+    /** [SOUND_SAME] = same as other prayers, or a separate custom file for Fajr. */
+    val fajrAdhanSound: String = SOUND_SAME,
+    val customAdhanUri: String? = null,
+    val customFajrUri: String? = null,
+    val respectSilentMode: Boolean = true,
+    /** Minutes before each prayer for a gentle reminder; 0 = off. */
+    val preReminderMinutes: Int = 10,
+    val salawatEnabled: Boolean = true,
+    val salawatIntervalMinutes: Int = 60,
+    val salawatStartHour: Int = 8,
+    val salawatEndHour: Int = 22,
+    val salawatFridayBoost: Boolean = true,
+    val salawatVoice: SalawatVoice = SalawatVoice.SPOKEN,
+    val salawatCustomUri: String? = null,
+    /** Minutes after the adhan for an iqama alert; 0 = off. */
+    val iqamaMinutes: Int = 0,
+    /** Evening reminder before a sunnah fast (Mon/Thu, White Days, Arafah, Ashura, six of Shawwal). */
+    val fastingReminders: Boolean = true,
+    /** Suhoor reminder before Fajr during Ramadan. */
+    val suhoorReminder: Boolean = true,
+    /** Minutes before Fajr for the suhoor reminder. */
+    val suhoorMinutes: Int = 45
+) {
+    companion object {
+        const val SOUND_SYSTEM = "system"
+        const val SOUND_CUSTOM = "custom"
+        const val SOUND_SAME = "same"
+    }
+}
+
+class AlertSettingsStore private constructor(context: Context) {
+    private val prefs = context.getSharedPreferences("noor_alerts", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<AlertSettings> = _settings.asStateFlow()
+    val current: AlertSettings get() = _settings.value
+
+    fun update(transform: (AlertSettings) -> AlertSettings) {
+        val next = transform(_settings.value)
+        if (next == _settings.value) return
+        _settings.value = next
+        prefs.edit().apply {
+            putString("adhan", next.adhanSound)
+            putString("fajr", next.fajrAdhanSound)
+            putString("custom_adhan", next.customAdhanUri)
+            putString("custom_fajr", next.customFajrUri)
+            putBoolean("silent", next.respectSilentMode)
+            putInt("pre", next.preReminderMinutes)
+            putBoolean("salawat", next.salawatEnabled)
+            putInt("salawat_int", next.salawatIntervalMinutes)
+            putInt("salawat_start", next.salawatStartHour)
+            putInt("salawat_end", next.salawatEndHour)
+            putBoolean("salawat_fri", next.salawatFridayBoost)
+            putString("salawat_voice", next.salawatVoice.name)
+            putString("salawat_custom", next.salawatCustomUri)
+            putInt("iqama", next.iqamaMinutes)
+            putBoolean("fasting", next.fastingReminders)
+            putBoolean("suhoor", next.suhoorReminder)
+            putInt("suhoor_min", next.suhoorMinutes)
+        }.apply()
+    }
+
+    private fun load(): AlertSettings {
+        val d = AlertSettings()
+        return AlertSettings(
+            adhanSound = prefs.getString("adhan", null) ?: d.adhanSound,
+            fajrAdhanSound = prefs.getString("fajr", null) ?: d.fajrAdhanSound,
+            customAdhanUri = prefs.getString("custom_adhan", null),
+            customFajrUri = prefs.getString("custom_fajr", null),
+            respectSilentMode = prefs.getBoolean("silent", d.respectSilentMode),
+            preReminderMinutes = prefs.getInt("pre", d.preReminderMinutes),
+            salawatEnabled = prefs.getBoolean("salawat", d.salawatEnabled),
+            salawatIntervalMinutes = prefs.getInt("salawat_int", d.salawatIntervalMinutes),
+            salawatStartHour = prefs.getInt("salawat_start", d.salawatStartHour),
+            salawatEndHour = prefs.getInt("salawat_end", d.salawatEndHour),
+            salawatFridayBoost = prefs.getBoolean("salawat_fri", d.salawatFridayBoost),
+            salawatVoice = SalawatVoice.entries.firstOrNull { it.name == prefs.getString("salawat_voice", null) } ?: d.salawatVoice,
+            salawatCustomUri = prefs.getString("salawat_custom", null),
+            iqamaMinutes = prefs.getInt("iqama", d.iqamaMinutes),
+            fastingReminders = prefs.getBoolean("fasting", d.fastingReminders),
+            suhoorReminder = prefs.getBoolean("suhoor", d.suhoorReminder),
+            suhoorMinutes = prefs.getInt("suhoor_min", d.suhoorMinutes)
+        )
+    }
+
+    companion object {
+        @Volatile private var instance: AlertSettingsStore? = null
+        fun get(context: Context): AlertSettingsStore = instance ?: synchronized(this) {
+            instance ?: AlertSettingsStore(context.applicationContext).also { instance = it }
+        }
+    }
+}

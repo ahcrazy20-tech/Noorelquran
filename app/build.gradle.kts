@@ -17,8 +17,9 @@ android {
     applicationId = "com.aistudio.nooralmurattil.qrxvkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "2.1"
+    // CI builds get an ever-increasing versionCode so in-app updates install over the old version.
+    versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 3
+    versionName = "2.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

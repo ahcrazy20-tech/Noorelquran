@@ -19,7 +19,9 @@ class SpeechRecitationManager(private val context: Context) {
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
         onError: (String) -> Unit,
-        onLevel: (Float) -> Unit = {}
+        onLevel: (Float) -> Unit = {},
+        /** Return true to handle an error code silently (e.g. restart in continuous mode). */
+        onErrorCode: (Int) -> Boolean = { false }
     ) {
         stop()
         if (!isAvailable()) {
@@ -36,6 +38,7 @@ class SpeechRecitationManager(private val context: Context) {
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onError(error: Int) {
+                    if (onErrorCode(error)) return
                     onError(
                         when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->

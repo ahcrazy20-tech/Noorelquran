@@ -91,6 +91,11 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     private val locationManager = LocationAndQiblaManager(app)
     private val localDao = NoorLocalDatabase.getInstance(app).noorDao()
 
+    private val readingStats = com.example.data.stats.ReadingStats.get(app)
+    val stats: StateFlow<com.example.data.stats.StatsSnapshot> = readingStats.snapshot
+
+    fun refreshStats() = readingStats.refresh()
+
     val firebaseAvailable: Boolean = FirebaseSupport.isConfigured(app)
     private val cloud: NoorFirestoreRepository? =
         FirebaseSupport.firestoreOrNull(app, app.getString(R.string.firestore_database_id))?.let { NoorFirestoreRepository(it) }
@@ -292,6 +297,12 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun pageVerses(page: Int): List<QuranVerse> = store.page(page)
 
+    /** Opens the mushaf at the first ayah of [page]. */
+    fun openPage(page: Int) {
+        val v = store.page(page.coerceIn(1, 604)).firstOrNull() ?: return
+        openAyah(v.surah, v.ayah)
+    }
+
     fun pageOf(surah: Int, ayah: Int): Int? = store.verse(surah, ayah)?.page
 
     suspend fun tafsirFor(surah: Int, ayah: Int): String? =
@@ -311,6 +322,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun setMushafDisplayMode(mode: MushafDisplayMode) = prefs.update { it.copy(displayMode = mode) }
 
+    fun setTajweedColors(enabled: Boolean) = prefs.update { it.copy(tajweedColors = enabled) }
     fun setMushafFontSize(size: Float) = prefs.update { it.copy(mushafFontSize = size.coerceIn(18f, 44f)) }
 
     fun setTafsirSource(source: TafsirSource) {
@@ -323,6 +335,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     /** Called by the page view when the user swipes to another mushaf page. */
     fun onMushafPageChanged(page: Int) {
         val first = store.page(page).firstOrNull() ?: return
+        readingStats.recordPage(page)
         prefs.update { it.copy(lastPage = page, lastSurah = first.surah, lastAyah = first.ayah) }
         if (first.surah != _selectedSurah.value.number) {
             _selectedSurah.value = surahMeta(first.surah)
@@ -332,6 +345,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun saveReadingPosition(surah: Int, ayah: Int) {
         val v = store.verse(surah, ayah) ?: return
+        readingStats.recordPage(v.page)
         if (prefs.current.lastSurah == surah && prefs.current.lastAyah == ayah) return
         prefs.update { it.copy(lastSurah = surah, lastAyah = ayah, lastPage = v.page) }
     }
@@ -396,6 +410,64 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         val start = fromAyah?.let { f -> verses.indexOfFirst { it.surah == f.surah && it.ayah == f.ayah } }?.coerceAtLeast(0) ?: 0
         val s = prefs.current
         player.play(audioFor(verses), start, s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value)
+    }
+
+    // ---- Listening tools: sleep timer, A-B range repeat, whole-juz download ----
+
+    val sleepAt: StateFlow<Long?> = player.sleepAt
+
+    fun setSleepTimer(minutes: Int) {
+        player.setSleepTimer(minutes)
+        _statusBannerMessage.value = if (minutes > 0) "سيتوقف الشيخ بهدوء بعد ${minutes} دقيقة" else "تم إلغاء مؤقت النوم"
+    }
+
+    /** Plays ayat [from]..[to] of [surah] as one block, [loops] times (A-B repeat for memorising). */
+    fun playRange(surah: Int, from: Int, to: Int, loops: Int) {
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val verses = store.surah(surah).filter { it.ayah in minOf(from, to)..maxOf(from, to) }
+            if (verses.isEmpty()) return@launch
+            val s = prefs.current
+            player.play(audioFor(verses), 0, s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value, loops)
+        }
+    }
+
+    fun downloadJuzForOffline(reciter: ReciterInfo, juz: Int) {
+        val key = "juz_${reciter.id}_$juz"
+        if (downloadJobs.containsKey(key)) return
+        downloadJobs[key] = viewModelScope.launch {
+            store.ensureLoaded()
+            _downloadProgressMap.value = _downloadProgressMap.value + (key to 0)
+            val verses = (1..store.totalVerses).mapNotNull { store.verseByGlobal(it) }.filter { it.juz == juz }
+            val bySurah = verses.groupBy { it.surah }
+            var done = 0
+            var failure: Throwable? = null
+            for ((surahNumber, list) in bySurah) {
+                val base = done
+                val result = downloads.downloadSurah(reciter, surahNumber, list.map { it.ayah to it.globalNumber }) { pct ->
+                    val overall = ((base + list.size * pct / 100) * 100) / verses.size.coerceAtLeast(1)
+                    if (_downloadProgressMap.value[key] != overall) _downloadProgressMap.value = _downloadProgressMap.value + (key to overall)
+                }
+                done += list.size
+                result.onFailure { failure = it }
+                if (failure != null) break
+            }
+            _downloadProgressMap.value = _downloadProgressMap.value - key
+            downloadJobs.remove(key)
+            refreshDownloadedSurahs()
+            val f = failure
+            _statusBannerMessage.value = when {
+                f == null -> "تم تنزيل الجزء ${juz} كاملاً بصوت ${reciter.nameArabic} — يعمل بدون إنترنت"
+                f is kotlinx.coroutines.CancellationException -> "تم إلغاء تنزيل الجزء"
+                else -> f.localizedMessage ?: "تعذر تنزيل الجزء"
+            }
+        }
+    }
+
+    fun cancelJuzDownload(reciterId: String, juz: Int) {
+        val key = "juz_${reciterId}_$juz"
+        downloadJobs.remove(key)?.cancel()
+        _downloadProgressMap.value = _downloadProgressMap.value - key
     }
 
     fun togglePause() {
@@ -554,6 +626,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         val surah = surahMeta(ayah.surahNumber)
         val reciter = selectedReciter.value
         val id = UUID.randomUUID().toString()
+        readingStats.recordRecitation()
         viewModelScope.launch {
             localDao.insertRecitationSession(
                 LocalRecitationEntity(
@@ -695,23 +768,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         AdhanScheduler.scheduleAll(app)
     }
 
-    private fun hijriToday(tz: TimeZone, adjustment: Int): HijriDate {
-        val cal = Calendar.getInstance(tz)
-        cal.add(Calendar.DAY_OF_YEAR, adjustment)
-        // Prefer ICU's Umm al-Qura calendar; fall back to the tabular calendar.
-        return try {
-            val icu = android.icu.util.Calendar.getInstance(android.icu.util.ULocale("ar@calendar=islamic-umalqura"))
-            icu.timeZone = android.icu.util.TimeZone.getTimeZone(tz.id)
-            icu.timeInMillis = cal.timeInMillis
-            HijriDate(
-                year = icu.get(android.icu.util.Calendar.YEAR),
-                month = icu.get(android.icu.util.Calendar.MONTH) + 1,
-                day = icu.get(android.icu.util.Calendar.DAY_OF_MONTH)
-            )
-        } catch (e: Throwable) {
-            HijriCalendarMath.fromGregorian(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
-        }
-    }
+    private fun hijriToday(tz: TimeZone, adjustment: Int): HijriDate =
+        com.example.domain.HijriUtil.hijriFor(System.currentTimeMillis(), tz, adjustment)
 
     fun selectCityForPrayer(city: QuranStaticCatalog.City) {
         prefs.update {
@@ -791,20 +849,21 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     private fun dayKey(): String {
         val c = Calendar.getInstance()
-        return "%04d%02d%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        return "%04d%02d%02d".format(java.util.Locale.US, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
     }
 
     private fun loadTodayCounters() {
         val key = dayKey()
         val ids = QuranStaticCatalog.adhkarCatalog.map { it.id } +
             QuranStaticCatalog.dailyDhikrChecklist.map { it.first } +
-            listOf("sebha")
+            listOf("sebha", com.example.notifications.SalawatReminder.COUNTER_KEY)
         _todayCounters.value = ids.associateWith { prefs.dailyCounter(key, it) }
     }
 
     fun setCounter(id: String, value: Int) {
         prefs.setDailyCounter(dayKey(), id, value)
         _todayCounters.value = _todayCounters.value + (id to value)
+        readingStats.refresh()
     }
 
     fun recordAdhkarCompleted(category: String, zekrTitle: String, count: Int, target: Int) {
@@ -891,6 +950,330 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
                 _isSyncing.value = false
             }
         }
+    }
+
+    // =====================================================================
+    // ADHAN SOUND, SALAWAT REMINDERS
+    // =====================================================================
+
+    private val alertStore = com.example.notifications.AlertSettingsStore.get(app)
+    val alertSettings: StateFlow<com.example.notifications.AlertSettings> = alertStore.settings
+
+    fun updateAlerts(transform: (com.example.notifications.AlertSettings) -> com.example.notifications.AlertSettings) {
+        alertStore.update(transform)
+        AdhanScheduler.scheduleAll(app)
+    }
+
+    /** Keeps read access to an audio file the user picked (adhan or salawat recording). */
+    fun persistAudioPermission(uri: android.net.Uri) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun testAdhan() {
+        val ok = com.example.notifications.AdhanPlayerService.start(app, "تجربة الأذان", "هكذا سيُرفع الأذان عند دخول وقت الصلاة", isFajr = false)
+        if (!ok) _statusBannerMessage.value = "تعذر تشغيل الأذان، تأكد من السماح بالإشعارات"
+    }
+
+    fun testSalawat() {
+        com.example.notifications.SalawatReminder.fire(app) {}
+    }
+
+    fun countSalawat(amount: Int = 1) {
+        val key = com.example.notifications.SalawatReminder.COUNTER_KEY
+        setCounter(key, (_todayCounters.value[key] ?: 0) + amount)
+    }
+
+    // =====================================================================
+    // IN-APP UPDATES
+    // =====================================================================
+
+    private val _updateInfo = MutableStateFlow<com.example.update.UpdateInfo?>(null)
+    val updateInfo: StateFlow<com.example.update.UpdateInfo?> = _updateInfo.asStateFlow()
+
+    private val _updateProgress = MutableStateFlow<Int?>(null)
+    val updateProgress: StateFlow<Int?> = _updateProgress.asStateFlow()
+
+    private val _updateDismissed = MutableStateFlow(false)
+    val updateDismissed: StateFlow<Boolean> = _updateDismissed.asStateFlow()
+
+    private var updateJob: Job? = null
+
+    fun checkForUpdates(manual: Boolean) {
+        viewModelScope.launch {
+            try {
+                val info = com.example.update.AppUpdater.check()
+                _updateInfo.value = info
+                if (info != null) _updateDismissed.value = false
+                else if (manual) _statusBannerMessage.value = "أنت تستخدم أحدث نسخة (${com.example.BuildConfig.VERSION_NAME})"
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (manual) _statusBannerMessage.value = e.message ?: "تعذر البحث عن تحديث الآن"
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _updateDismissed.value = true
+    }
+
+    fun startUpdate() {
+        val info = _updateInfo.value ?: return
+        if (updateJob?.isActive == true) return
+        if (!com.example.update.AppUpdater.canInstall(app)) {
+            _statusBannerMessage.value = "اسمح لنور المرتل بتثبيت التحديثات (مرة واحدة فقط) ثم اضغط تحديث مرة أخرى"
+            com.example.update.AppUpdater.openInstallPermission(app)
+            return
+        }
+        updateJob = viewModelScope.launch {
+            _updateProgress.value = 0
+            try {
+                val apk = com.example.update.AppUpdater.download(app, info) { _updateProgress.value = it }
+                com.example.update.AppUpdater.install(app, apk)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _statusBannerMessage.value = e.message ?: "تعذر تنزيل التحديث"
+            } finally {
+                _updateProgress.value = null
+            }
+        }
+    }
+
+    // =====================================================================
+    // HIFZ (spaced repetition) & MUTASHABIHAT
+    // =====================================================================
+
+    private val hifzStore = com.example.data.hifz.HifzStore.get(app)
+    val hifz: StateFlow<com.example.data.hifz.HifzState> = hifzStore.state
+
+    fun pagesOfSurah(surah: Int): List<Int> = store.surah(surah).map { it.page }.distinct()
+
+    fun pagesOfJuz(juz: Int): List<Int> {
+        val starts = com.example.data.stats.ReadingStats.JUZ_START_PAGES
+        val start = starts[juz - 1]
+        val end = if (juz == 30) 604 else starts[juz] - 1
+        return (start..end).toList()
+    }
+
+    fun markMemorized(pages: List<Int>) {
+        hifzStore.addPages(pages)
+        _statusBannerMessage.value = "أُضيفت ${pages.size} صفحة لجدول المراجعة — سنذكّرك بكل صفحة قبل أن تُنسى بإذن الله"
+    }
+
+    fun unmarkMemorized(pages: List<Int>) = hifzStore.removePages(pages)
+
+    fun reviewHifzPage(page: Int, grade: com.example.data.hifz.ReviewGrade) {
+        hifzStore.review(page, grade)
+        readingStats.recordPage(page)
+    }
+
+    // =====================================================================
+    // WORD MEANINGS + SEARCH BY MEANING (AI, with the user's own key)
+    // =====================================================================
+
+    data class WordMeaning(val word: String, val meaning: String)
+
+    sealed interface MeaningsState {
+        data object Idle : MeaningsState
+        data object Loading : MeaningsState
+        data object NoKey : MeaningsState
+        data class Ready(val words: List<WordMeaning>) : MeaningsState
+        data class Error(val message: String) : MeaningsState
+    }
+
+    private val meaningsPrefs by lazy { app.getSharedPreferences("noor_word_meanings", android.content.Context.MODE_PRIVATE) }
+
+    fun cachedWordMeanings(surah: Int, ayah: Int): List<WordMeaning>? =
+        meaningsPrefs.getString("$surah:$ayah", null)?.let { parseMeanings(org.json.JSONObject(it)) }?.takeIf { it.isNotEmpty() }
+
+    private fun parseMeanings(json: org.json.JSONObject): List<WordMeaning> {
+        val arr = json.optJSONArray("words") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val w = o.optString("word").trim()
+            val m = o.optString("meaning").trim()
+            if (w.isBlank() || m.isBlank()) null else WordMeaning(w, m)
+        }
+    }
+
+    suspend fun loadWordMeanings(surah: Int, ayah: Int, text: String): MeaningsState {
+        cachedWordMeanings(surah, ayah)?.let { return MeaningsState.Ready(it) }
+        val surahName = QuranStaticCatalog.allSurahs.firstOrNull { it.number == surah }?.nameArabic.orEmpty()
+        val prompt = """
+            اشرح معاني كلمات هذه الآية كلمةً كلمة بالعربية الميسرة (معنى لغوي مختصر في سياق الآية، لا يزيد عن ١٥ كلمة):
+            سورة $surahName - الآية $ayah: ﴿$text﴾
+            أعد JSON بهذا الشكل فقط: {"words":[{"word":"الكلمة كما في الآية","meaning":"معناها"}]}
+            رتّب الكلمات بنفس ترتيبها في الآية، ويمكنك دمج الحروف المتصلة (مثل: و، ف، ب) مع كلمتها.
+        """.trimIndent()
+        return when (val r = com.example.data.ai.AiTasks.runJson(app, prompt)) {
+            com.example.data.ai.AiTasks.Outcome.NoKey -> MeaningsState.NoKey
+            is com.example.data.ai.AiTasks.Outcome.Failed -> MeaningsState.Error(r.message)
+            is com.example.data.ai.AiTasks.Outcome.Ok -> {
+                val list = parseMeanings(r.json)
+                if (list.isEmpty()) {
+                    MeaningsState.Error("لم يرجع المساعد معاني صالحة، حاول مرة أخرى")
+                } else {
+                    meaningsPrefs.edit().putString("$surah:$ayah", r.json.toString()).apply()
+                    MeaningsState.Ready(list)
+                }
+            }
+        }
+    }
+
+    data class MeaningHit(val verse: QuranVerse, val why: String)
+
+    sealed interface SemanticState {
+        data object Idle : SemanticState
+        data object Loading : SemanticState
+        data object NoKey : SemanticState
+        data class Ready(val hits: List<MeaningHit>) : SemanticState
+        data class Error(val message: String) : SemanticState
+    }
+
+    private val _semantic = MutableStateFlow<SemanticState>(SemanticState.Idle)
+    val semantic: StateFlow<SemanticState> = _semantic.asStateFlow()
+    private var semanticJob: Job? = null
+
+    fun searchByMeaning(query: String) {
+        semanticJob?.cancel()
+        if (query.isBlank()) { _semantic.value = SemanticState.Idle; return }
+        semanticJob = viewModelScope.launch {
+            _semantic.value = SemanticState.Loading
+            store.ensureLoaded()
+            val prompt = """
+                المستخدم يبحث في القرآن الكريم عن معنى أو موضوع (وليس كلمة حرفية): "$query"
+                اختر أنسب الآيات (من ٥ إلى ١٢ آية) التي تتحدث عن هذا المعنى، مرتبة من الأقرب للأبعد.
+                أعد JSON فقط: {"results":[{"surah":رقم السورة,"ayah":رقم الآية,"why":"سبب مختصر في جملة"}]}
+                تأكد تماماً من صحة رقم السورة ورقم الآية.
+            """.trimIndent()
+            _semantic.value = when (val r = com.example.data.ai.AiTasks.runJson(app, prompt)) {
+                com.example.data.ai.AiTasks.Outcome.NoKey -> SemanticState.NoKey
+                is com.example.data.ai.AiTasks.Outcome.Failed -> SemanticState.Error(r.message)
+                is com.example.data.ai.AiTasks.Outcome.Ok -> {
+                    val arr = r.json.optJSONArray("results")
+                    val hits = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                        val o = arr!!.optJSONObject(i) ?: return@mapNotNull null
+                        val v = store.verse(o.optInt("surah"), o.optInt("ayah")) ?: return@mapNotNull null
+                        MeaningHit(v, o.optString("why"))
+                    }.distinctBy { it.verse.globalNumber }
+                    if (hits.isEmpty()) SemanticState.Error("لم أجد آيات مناسبة، جرّب صياغة أخرى") else SemanticState.Ready(hits)
+                }
+            }
+        }
+    }
+
+    fun clearMeaningSearch() {
+        semanticJob?.cancel()
+        _semantic.value = SemanticState.Idle
+    }
+
+    /** Ayat that resemble the given one (excluding itself), computed on the device. */
+    suspend fun similarAyat(surah: Int, ayah: Int): List<QuranVerse> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        store.ensureLoaded()
+        val target = store.verse(surah, ayah) ?: return@withContext emptyList()
+        val all = (1..store.totalVerses).mapNotNull { store.verseByGlobal(it) }
+        ArabicText.similarAyat(target.text, all.map { it.text })
+            .map { all[it.first] }
+            .filterNot { it.surah == surah && it.ayah == ayah }
+            .take(6)
+    }
+
+    // =====================================================================
+    // FOLLOW-ALONG RECITATION (the mushaf follows your voice)
+    // =====================================================================
+
+    data class FollowState(
+        val active: Boolean = false,
+        val surah: Int = 1,
+        val ayah: Int = 1,
+        val words: List<String> = emptyList(),
+        /** 0 = not yet, 1 = recited, 2 = skipped. */
+        val status: List<Int> = emptyList(),
+        val completedAyat: Int = 0,
+        val skippedWords: Int = 0
+    )
+
+    private val _follow = MutableStateFlow(FollowState())
+    val follow: StateFlow<FollowState> = _follow.asStateFlow()
+    private var followConsumed = 0
+
+    private fun followLoad(surah: Int, ayah: Int, base: FollowState): FollowState {
+        val v = store.verse(surah, ayah) ?: return base.copy(active = false)
+        val words = ArabicText.words(v.text)
+        return base.copy(surah = surah, ayah = ayah, words = words, status = List(words.size) { 0 })
+    }
+
+    fun startFollowAlong(surah: Int, ayah: Int) {
+        player.pause()
+        stopLiveVoiceRecitation()
+        _follow.value = followLoad(surah, ayah, FollowState(active = true))
+        followListen()
+    }
+
+    fun stopFollowAlong() {
+        _follow.value = _follow.value.copy(active = false)
+        speech.stop()
+        _micLevel.value = 0f
+    }
+
+    private fun followListen() {
+        if (!_follow.value.active) return
+        followConsumed = 0
+        speech.start(
+            onPartial = { followProcess(it) },
+            onFinal = { text ->
+                followProcess(text)
+                followConsumed = 0
+                if (_follow.value.active) viewModelScope.launch { delay(150); followListen() }
+            },
+            onError = { err ->
+                _statusBannerMessage.value = err
+                stopFollowAlong()
+            },
+            onLevel = { _micLevel.value = it },
+            onErrorCode = { code ->
+                val silent = code == android.speech.SpeechRecognizer.ERROR_NO_MATCH ||
+                    code == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    code == android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                if (silent && _follow.value.active) viewModelScope.launch { delay(250); followListen() }
+                silent
+            }
+        )
+    }
+
+    private fun followProcess(text: String) {
+        val heard = ArabicText.words(text)
+        if (heard.size <= followConsumed) return
+        val fresh = heard.drop(followConsumed)
+        followConsumed = heard.size
+        var st = _follow.value
+        for (h in fresh) {
+            if (!st.active) break
+            val pointer = st.status.indexOfFirst { it == 0 }.let { if (it < 0) st.words.size else it }
+            val window = (pointer until minOf(st.words.size, pointer + 4))
+            val hit = window.firstOrNull { ArabicText.sameWord(st.words[it], h) } ?: continue
+            val newStatus = st.status.toMutableList()
+            var skipped = 0
+            for (k in pointer until hit) { newStatus[k] = 2; skipped++ }
+            newStatus[hit] = 1
+            st = st.copy(status = newStatus, skippedWords = st.skippedWords + skipped)
+            if (newStatus.none { it == 0 }) {
+                // Ayah finished: move on, keep the mushaf in sync and count it.
+                val v = store.verse(st.surah, st.ayah)
+                v?.let { readingStats.recordPage(it.page) }
+                val next = store.verseByGlobal((v?.globalNumber ?: 0) + 1)
+                if (next == null) {
+                    st = st.copy(active = false, completedAyat = st.completedAyat + 1)
+                    speech.stop()
+                    _statusBannerMessage.value = "ما شاء الله! أتممت التلاوة حتى آخر المصحف"
+                } else {
+                    st = followLoad(next.surah, next.ayah, st.copy(completedAyat = st.completedAyat + 1))
+                    openAyah(next.surah, next.ayah)
+                }
+            }
+        }
+        _follow.value = st
     }
 
     fun clearBannerMessage() {
