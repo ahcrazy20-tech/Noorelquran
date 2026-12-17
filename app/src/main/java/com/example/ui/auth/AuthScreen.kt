@@ -225,7 +225,7 @@ fun AuthScreen(
                     .border(1.5.dp, GoldPrimary.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_quran_hero_1794482535087),
+                    painter = painterResource(id = R.drawable.img_quran_hero),
                     contentDescription = "نور المرتل - المصحف والترتيل",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

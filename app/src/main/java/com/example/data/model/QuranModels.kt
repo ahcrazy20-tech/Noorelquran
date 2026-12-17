@@ -11,20 +11,23 @@ data class SurahMeta(
 )
 
 data class AyahItem(
+    val surahNumber: Int,
     val numberInSurah: Int,
     val globalNumber: Int,
     val textUthmani: String,
     val page: Int,
     val juz: Int,
-    val tafsirMuyassar: String,
-    val tafsirJalalayn: String = ""
+    val hizbQuarter: Int,
+    val sajda: Boolean,
+    /** Tafsir of the selected source, or null when not downloaded yet. */
+    val tafsir: String? = null
 )
 
 data class ReciterInfo(
     val id: String,
     val nameArabic: String,
     val titleArabic: String,
-    val style: String, // "مرتل" / "المصحف المعلم" / "مجود"
+    val style: String,
     val country: String,
     val surahAudioBaseUrl: String,
     val ayahAudioBaseUrl: String
@@ -33,23 +36,9 @@ data class ReciterInfo(
 data class DownloadedSurahAudio(
     val reciterId: String,
     val surahNumber: Int,
-    val filePath: String,
-    val fileSizeBytes: Long
-)
-
-data class PrayerTimings(
-    val city: String,
-    val country: String,
-    val hijriDate: String,
-    val fajr: String,
-    val sunrise: String,
-    val dhuhr: String,
-    val asr: String,
-    val maghrib: String,
-    val isha: String,
-    val nextPrayerName: String,
-    val nextPrayerTime: String,
-    val remainingTimeText: String
+    val ayahFiles: Int,
+    val fileSizeBytes: Long,
+    val isComplete: Boolean
 )
 
 data class ZekrItem(

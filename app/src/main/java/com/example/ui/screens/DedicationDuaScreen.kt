@@ -83,7 +83,7 @@ fun DedicationDuaScreen(
                     .border(2.dp, GoldPrimary.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_quran_hero_1794482535087),
+                    painter = painterResource(id = R.drawable.img_quran_hero),
                     contentDescription = "نور المرتل",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

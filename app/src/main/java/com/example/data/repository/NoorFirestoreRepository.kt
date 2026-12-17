@@ -76,10 +76,11 @@ class NoorFirestoreRepository(private val db: FirebaseFirestore) {
         recitationMode: String,
         currentSurahNumber: Long = 1L,
         currentAyahNumber: Long = 1L,
-        completedPages: Long = 0L
+        completedPages: Long = 0L,
+        id: String? = null
     ): Result<String> = runCatching {
         val uid = requireUserId()
-        val docRef = db.collection("users").document(uid).collection("khatmah_plans").document()
+        val docRef = db.collection("users").document(uid).collection("khatmah_plans").let { c -> if (id != null) c.document(id) else c.document() }
         val payload = mapOf(
             "userId" to uid,
             "title" to title.trim().take(100).ifEmpty { "ختمة مباركة" },
@@ -186,10 +187,11 @@ class NoorFirestoreRepository(private val db: FirebaseFirestore) {
         ayahNumber: Long,
         pageNumber: Long,
         ayahSnippet: String,
-        note: String = ""
+        note: String = "",
+        id: String? = null
     ): Result<String> = runCatching {
         val uid = requireUserId()
-        val docRef = db.collection("users").document(uid).collection("bookmarks").document()
+        val docRef = db.collection("users").document(uid).collection("bookmarks").let { c -> if (id != null) c.document(id) else c.document() }
         val payload = mapOf(
             "userId" to uid,
             "surahNumber" to surahNumber.coerceIn(1L, 114L),
@@ -260,12 +262,13 @@ class NoorFirestoreRepository(private val db: FirebaseFirestore) {
         toAyah: Long,
         accuracyScore: Long,
         mode: String,
-        reciterName: String
+        reciterName: String,
+        id: String? = null
     ): Result<String> = runCatching {
         val uid = requireUserId()
         val safeFrom = fromAyah.coerceIn(1L, 286L)
         val safeTo = toAyah.coerceIn(safeFrom, 286L)
-        val docRef = db.collection("users").document(uid).collection("recitation_sessions").document()
+        val docRef = db.collection("users").document(uid).collection("recitation_sessions").let { c -> if (id != null) c.document(id) else c.document() }
         val payload = mapOf(
             "userId" to uid,
             "surahNumber" to surahNumber.coerceIn(1L, 114L),
@@ -321,10 +324,11 @@ class NoorFirestoreRepository(private val db: FirebaseFirestore) {
         category: String,
         zekrTitle: String,
         completedCount: Long,
-        targetCount: Long
+        targetCount: Long,
+        id: String? = null
     ): Result<String> = runCatching {
         val uid = requireUserId()
-        val docRef = db.collection("users").document(uid).collection("adhkar_logs").document()
+        val docRef = db.collection("users").document(uid).collection("adhkar_logs").let { c -> if (id != null) c.document(id) else c.document() }
         val payload = mapOf(
             "userId" to uid,
             "category" to category.trim().take(80).ifEmpty { "أذكار الصباح" },
@@ -341,6 +345,28 @@ class NoorFirestoreRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            throw e
+        }
+    }
+
+    // --- ONE-SHOT FETCH FOR SYNC ---
+
+    suspend fun fetchKhatmahPlans(): List<KhatmahPlan> = fetchAll("khatmah_plans", KhatmahPlan::class.java)
+    suspend fun fetchBookmarks(): List<QuranBookmark> = fetchAll("bookmarks", QuranBookmark::class.java)
+    suspend fun fetchRecitationSessions(): List<RecitationSession> = fetchAll("recitation_sessions", RecitationSession::class.java)
+    suspend fun fetchAdhkarLogs(): List<AdhkarLog> = fetchAll("adhkar_logs", AdhkarLog::class.java)
+
+    private suspend fun <T : Any> fetchAll(collection: String, type: Class<T>): List<T> {
+        val uid = requireUserId()
+        val ref = db.collection("users").document(uid).collection(collection)
+        return try {
+            ref.get().await().documents.mapNotNull {
+                it.toObject(type, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, ref.path)
             throw e
         }
     }

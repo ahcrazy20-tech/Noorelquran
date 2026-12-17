@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,27 +18,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,324 +47,209 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.QuranStaticCatalog
 import com.example.data.model.ReciterInfo
-import com.example.data.model.SurahMeta
-import com.example.ui.theme.EmeraldCard
-import com.example.ui.theme.EmeraldDeep
-import com.example.ui.theme.EmeraldElevated
-import com.example.ui.theme.GoldLight
-import com.example.ui.theme.GoldPrimary
-import com.example.ui.theme.TealHighlight
+import com.example.domain.ArabicText
+import com.example.ui.components.NoorCard
+import com.example.ui.components.Pill
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.arabicNumber
+import com.example.ui.theme.AmiriFontFamily
+import com.example.ui.theme.LocalNoorPalette
+import com.example.ui.theme.NoorPalette
 import com.example.ui.viewmodel.NoorMainViewModel
 
-@Composable
-fun RecitersAndDownloadsScreen(
-    viewModel: NoorMainViewModel
-) {
-    val selectedReciter by viewModel.selectedReciter.collectAsState()
-    val downloadedSurahs by viewModel.downloadedSurahs.collectAsState()
-    val downloadProgressMap by viewModel.downloadProgressMap.collectAsState()
-    var searchQuery by remember { mutableStateOf("") }
+private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f)
 
-    val downloadedForSelectedReciter = remember(downloadedSurahs, selectedReciter) {
-        downloadedSurahs.filter { it.reciterId == selectedReciter.id }
-            .associateBy { it.surahNumber }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RecitersAndDownloadsScreen(viewModel: NoorMainViewModel) {
+    val palette = LocalNoorPalette.current
+    val selected by viewModel.selectedReciter.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val downloads by viewModel.downloadedSurahs.collectAsState()
+    val progress by viewModel.downloadProgressMap.collectAsState()
+    val nowPlaying by viewModel.nowPlaying.collectAsState()
+    var query by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) { viewModel.refreshDownloadedSurahs() }
+
+    val reciterDownloads = downloads.filter { it.reciterId == selected.id }.associateBy { it.surahNumber }
+    val totalBytes = downloads.sumOf { it.fileSizeBytes }
+    val normalizedQuery = ArabicText.normalize(query)
+    val surahs = QuranStaticCatalog.allSurahs.filter {
+        query.isBlank() || ArabicText.normalize(it.nameArabic).contains(normalizedQuery) || it.number.toString() == query.trim()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 14.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(palette.background),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "أشهر قراء العالم الإسلامي والتحميل بدون إنترنت",
-            style = MaterialTheme.typography.titleLarge,
-            color = GoldPrimary
-        )
-        Text(
-            text = "اختر قارئك المفضل واستمع مباشرة أو نزّل السور كاملة على جهازك",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Horizontal Carousel of World-Famous Sheikhs
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("world_reciters_row")
-        ) {
-            items(QuranStaticCatalog.worldReciters, key = { it.id }) { reciter ->
-                val isSelected = reciter.id == selectedReciter.id
-                ReciterCard(
-                    reciter = reciter,
-                    isSelected = isSelected,
-                    downloadedCount = downloadedSurahs.count { it.reciterId == reciter.id },
-                    onSelect = { viewModel.selectReciter(reciter) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Search & Filter Surahs to Download or Play
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("ابحث عن سورة لتحميلها أو تشغيلها بصوت ${selectedReciter.nameArabic}...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("reciter_surah_search_input")
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        val filteredSurahs = remember(searchQuery) {
-            if (searchQuery.isBlank()) {
-                QuranStaticCatalog.allSurahs
-            } else {
-                QuranStaticCatalog.allSurahs.filter {
-                    it.nameArabic.contains(searchQuery.trim()) ||
-                        it.number.toString() == searchQuery.trim()
-                }
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
-        ) {
-            items(filteredSurahs, key = { it.number }) { surah ->
-                val progressKey = "${selectedReciter.id}_${surah.number}"
-                val activeProgress = downloadProgressMap[progressKey]
-                val downloadedInfo = downloadedForSelectedReciter[surah.number]
-
-                SurahDownloadItemCard(
-                    surah = surah,
-                    reciter = selectedReciter,
-                    isDownloaded = downloadedInfo != null,
-                    fileSizeKb = (downloadedInfo?.fileSizeBytes ?: 0L) / 1024L,
-                    downloadProgress = activeProgress,
-                    onPlayClick = {
-                        viewModel.selectSurah(surah)
-                        viewModel.playFullSurah(surah.number)
-                    },
-                    onDownloadClick = {
-                        viewModel.downloadSurahForOffline(selectedReciter, surah)
-                    },
-                    onDeleteOfflineClick = {
-                        viewModel.deleteOfflineSurah(selectedReciter.id, surah.number)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReciterCard(
-    reciter: ReciterInfo,
-    isSelected: Boolean,
-    downloadedCount: Int,
-    onSelect: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) EmeraldElevated else EmeraldCard
-        ),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
-            .width(195.dp)
-            .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) GoldPrimary else GoldPrimary.copy(alpha = 0.25f),
-                shape = RoundedCornerShape(18.dp)
-            )
-            .clickable { onSelect() }
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) GoldPrimary else GoldPrimary.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Headphones,
-                        contentDescription = null,
-                        tint = if (isSelected) EmeraldDeep else GoldPrimary
-                    )
-                }
-                Surface(
-                    color = EmeraldDeep.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = reciter.country,
-                        fontSize = 11.sp,
-                        color = GoldLight,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = reciter.nameArabic,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isSelected) GoldPrimary else GoldLight,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = reciter.titleArabic,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = if (downloadedCount > 0) "محمّل: $downloadedCount سورة" else reciter.style,
-                fontSize = 11.sp,
-                color = if (downloadedCount > 0) TealHighlight else GoldPrimary
+        item {
+            SectionHeader(
+                title = "اختر القارئ",
+                subtitle = "التلاوة تتبع الآية الحالية وتعمل في الخلفية مع التحكم من الإشعار",
+                icon = Icons.Default.Headphones
             )
         }
-    }
-}
+        items(QuranStaticCatalog.worldReciters, key = { it.id }) { reciter ->
+            ReciterCard(reciter = reciter, selected = reciter.id == selected.id, palette = palette) { viewModel.selectReciter(reciter) }
+        }
 
-@Composable
-private fun SurahDownloadItemCard(
-    surah: SurahMeta,
-    reciter: ReciterInfo,
-    isDownloaded: Boolean,
-    fileSizeKb: Long,
-    downloadProgress: Int?,
-    onPlayClick: () -> Unit,
-    onDownloadClick: () -> Unit,
-    onDeleteOfflineClick: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = EmeraldCard),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(GoldPrimary.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "${surah.number}",
-                        color = GoldPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "سورة ${surah.nameArabic}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = GoldLight,
-                        fontWeight = FontWeight.Bold
-                    )
-                    val subText = if (isDownloaded) {
-                        "محمّلة بدون إنترنت (${(fileSizeKb / 1024f).let { String.format("%.1f", it) }} MB) • ${reciter.nameArabic}"
-                    } else {
-                        "${surah.revelationType} • ${surah.ayahCount} آية • بصوت ${reciter.nameArabic}"
-                    }
-                    Text(
-                        text = subText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isDownloaded) TealHighlight else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPlayClick) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "تشغيل السورة",
-                        tint = GoldPrimary
-                    )
-                }
-
-                when {
-                    downloadProgress != null -> {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(28.dp),
-                                color = TealHighlight,
-                                strokeWidth = 2.5.dp
-                            )
-                            Text(
-                                text = "$downloadProgress%",
-                                fontSize = 9.sp,
-                                color = GoldLight
-                            )
-                        }
-                    }
-                    isDownloaded -> {
-                        IconButton(onClick = onDeleteOfflineClick) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "حذف التحميل",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "محمّلة",
-                            tint = TealHighlight,
-                            modifier = Modifier.size(22.dp)
+        item {
+            NoorCard {
+                Text("سرعة التلاوة", style = MaterialTheme.typography.titleSmall, color = palette.text)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SPEEDS.forEach { speed ->
+                        FilterChip(
+                            selected = settings.playbackSpeed == speed,
+                            onClick = { viewModel.setPlaybackSpeed(speed) },
+                            label = { Text("×${ArabicText.toArabicDigits(speed.toString().removeSuffix(".0"))}") },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent.copy(alpha = 0.2f), selectedLabelColor = palette.accent, labelColor = palette.textSecondary)
                         )
                     }
-                    else -> {
-                        IconButton(
-                            onClick = onDownloadClick,
-                            modifier = Modifier.testTag("download_surah_${surah.number}_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudDownload,
-                                contentDescription = "تنزيل السورة",
-                                tint = GoldLight
-                            )
-                        }
+                }
+                Text("تكرار كل آية", style = MaterialTheme.typography.titleSmall, color = palette.text, modifier = Modifier.padding(top = 6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1, 2, 3, 5, 7, 10).forEach { n ->
+                        FilterChip(
+                            selected = settings.ayahRepeatCount == n,
+                            onClick = { viewModel.setRepeatCount(n) },
+                            label = { Text(if (n == 1) "بدون" else "${arabicNumber(n)}×") },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent.copy(alpha = 0.2f), selectedLabelColor = palette.accent, labelColor = palette.textSecondary)
+                        )
                     }
                 }
             }
         }
+
+        item {
+            SectionHeader(
+                title = "السور بصوت ${selected.nameArabic}",
+                subtitle = "نزّل أي سورة لتعمل بدون إنترنت • المساحة المستخدمة ${formatSize(totalBytes)}",
+                icon = Icons.Default.CloudDownload
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("ابحث عن سورة") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                colors = noorFieldColors(palette),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        items(surahs, key = { it.number }) { surah ->
+            val key = "${selected.id}_${surah.number}"
+            val pct = progress[key]
+            val downloaded = reciterDownloads[surah.number]
+            val isCurrent = nowPlaying?.surah == surah.number
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isCurrent) palette.highlight.copy(alpha = 0.12f) else palette.card)
+                    .clickable {
+                        viewModel.selectSurah(surah)
+                        viewModel.playFullSurah()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, palette.accent, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Text(arabicNumber(surah.number), style = MaterialTheme.typography.labelMedium, color = palette.accent) }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(surah.nameArabic, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = palette.text)
+                    Text(
+                        when {
+                            pct != null -> "جارٍ التنزيل ${arabicNumber(pct)}٪"
+                            downloaded?.isComplete == true -> "متاحة بدون إنترنت • ${formatSize(downloaded.fileSizeBytes)}"
+                            downloaded != null -> "تنزيل جزئي (${arabicNumber(downloaded.ayahFiles)}/${arabicNumber(surah.ayahCount)})"
+                            else -> "${arabicNumber(surah.ayahCount)} آية • ${surah.revelationType}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (downloaded?.isComplete == true) palette.highlight else palette.textSecondary
+                    )
+                }
+                Icon(Icons.Default.PlayArrow, contentDescription = "تشغيل", tint = palette.accent)
+                when {
+                    pct != null -> Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(progress = { pct / 100f }, modifier = Modifier.size(34.dp), color = palette.accent, strokeWidth = 3.dp)
+                        IconButton(onClick = { viewModel.cancelDownload(selected.id, surah.number) }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "إلغاء التنزيل", tint = palette.accent, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    downloaded?.isComplete == true -> IconButton(onClick = { viewModel.deleteOfflineSurah(selected.id, surah.number) }) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "حذف التنزيل", tint = palette.textSecondary)
+                    }
+                    else -> IconButton(onClick = { viewModel.downloadSurahForOffline(selected, surah) }, modifier = Modifier.testTag("download_${surah.number}")) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = "تنزيل", tint = palette.accent)
+                    }
+                }
+            }
+        }
+        item { Spacer(modifier = Modifier.height(24.dp)) }
     }
+}
+
+@Composable
+private fun ReciterCard(reciter: ReciterInfo, selected: Boolean, palette: NoorPalette, onSelect: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                if (selected) Brush.horizontalGradient(listOf(palette.accent.copy(alpha = 0.22f), palette.card))
+                else Brush.horizontalGradient(listOf(palette.card, palette.card))
+            )
+            .border(if (selected) 1.5.dp else 1.dp, palette.accent.copy(alpha = if (selected) 0.7f else 0.15f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onSelect)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(palette.accent, palette.accentMuted))),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                reciter.nameArabic.firstOrNull()?.toString().orEmpty(),
+                fontFamily = AmiriFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                color = palette.background,
+                textAlign = TextAlign.Center
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(reciter.nameArabic, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = palette.text)
+            Text("${reciter.titleArabic} • ${reciter.country}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            Pill(reciter.style, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (selected) Icon(Icons.Default.CheckCircle, contentDescription = "القارئ المختار", tint = palette.accent)
+    }
+}
+
+private fun formatSize(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    val text = if (mb >= 1) String.format(java.util.Locale.US, "%.1f م.ب", mb) else String.format(java.util.Locale.US, "%d ك.ب", bytes / 1024)
+    return ArabicText.toArabicDigits(text)
 }
