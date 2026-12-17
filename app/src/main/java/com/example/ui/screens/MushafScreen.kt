@@ -104,6 +104,7 @@ fun MushafScreen(
     val shadowingMode by viewModel.shadowingModeEnabled.collectAsState()
     val awaitingShadowRepeat by viewModel.awaitingUserShadowRepeat.collectAsState()
     val bookmarksState by viewModel.bookmarksState.collectAsState()
+    val mushafFontSize by viewModel.mushafFontSize.collectAsState()
 
     var showSurahPicker by remember { mutableStateOf(false) }
     var surahSearchQuery by remember { mutableStateOf("") }
