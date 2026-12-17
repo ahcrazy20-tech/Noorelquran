@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,21 +24,46 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,10 +75,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ai.AiModel
+import com.example.data.ai.AiProvider
+import com.example.data.ai.AiSettings
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.NoorCard
 import com.example.ui.components.SectionHeader
@@ -62,16 +101,154 @@ import com.example.ui.viewmodel.NoorMainViewModel
 import com.example.ui.viewmodel.QuranAiCompanionViewModel
 
 private val QUICK_PROMPTS = listOf(
-    "ما أحكام النون الساكنة والتنوين؟",
+    "فسّر لي الآية التي أقرؤها الآن",
+    "ما أحكام التجويد في هذه الآية؟",
     "اقترح لي خطة حفظ لجزء عمّ في شهر",
     "ما فضل سورة الملك؟",
     "كيف أتدبر القرآن في وقت قصير يومياً؟",
-    "اشرح معنى المد المتصل والمنفصل"
+    "اشرح المد المتصل والمنفصل بأمثلة"
 )
 
 @Composable
 fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel: NoorMainViewModel) {
     val palette = LocalNoorPalette.current
+    val ai by aiViewModel.aiSettings.collectAsState()
+    var showAiSettings by remember { mutableStateOf(false) }
+
+    if (!ai.hasAnyKey) {
+        AiSetupScreen(aiViewModel, palette)
+    } else {
+        AiChatScreen(aiViewModel, mainViewModel, ai, palette, onOpenSettings = { showAiSettings = true })
+    }
+    if (showAiSettings) {
+        AiSettingsSheet(aiViewModel, palette, onDismiss = { showAiSettings = false })
+    }
+}
+
+// =====================================================================================
+// First-time setup
+// =====================================================================================
+
+@Composable
+private fun AiSetupScreen(aiViewModel: QuranAiCompanionViewModel, palette: NoorPalette) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Brush.linearGradient(listOf(palette.elevated, palette.card)))
+                .border(1.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                .padding(18.dp)
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(28.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("فعّل المساعد القرآني", fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = palette.accent)
+                }
+                Text(
+                    "المساعد يعمل بأقوى موديلات Google Gemini و xAI Grok. أضف مفتاحك مرة واحدة وسيظهر لك كل موديل متاح، ولو توقف موديل ينتقل المساعد تلقائياً للي بعده.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.text,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        }
+        AiProvider.entries.forEach { provider -> KeyEditorCard(aiViewModel, provider, palette) }
+        HowToGetKey(palette)
+    }
+}
+
+@Composable
+private fun HowToGetKey(palette: NoorPalette) {
+    NoorCard {
+        SectionHeader(title = "إزاي تجيب مفتاح مجاني؟", icon = Icons.Default.Info)
+        Text(
+            "Gemini (مجاني): افتح Google AI Studio ← Get API key ← Create API key، وانسخه هنا.\n" +
+                "Grok: افتح console.x.ai ← API Keys ← Create.\n" +
+                "المفتاح بيتحفظ على موبايلك بس، ومابيتبعتش غير لـ Google أو xAI مباشرة.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun KeyEditorCard(aiViewModel: QuranAiCompanionViewModel, provider: AiProvider, palette: NoorPalette) {
+    val context = LocalContext.current
+    val ai by aiViewModel.aiSettings.collectAsState()
+    val checking by aiViewModel.isCheckingKey.collectAsState()
+    val keyMessage by aiViewModel.keyCheckMessage.collectAsState()
+    val saved = ai.keyFor(provider)
+    var input by remember(provider) { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+
+    NoorCard(highlighted = saved != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(provider.arabicName, style = MaterialTheme.typography.titleMedium, color = palette.accent)
+                Text(
+                    if (saved != null) "مفعّل • ${ai.models[provider]?.size ?: 0} موديل • ••••${saved.takeLast(4)}" else "غير مفعّل",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (saved != null) palette.highlight else palette.textSecondary
+                )
+            }
+            if (saved != null) {
+                IconButton(onClick = { aiViewModel.refreshModels(provider) }) { Icon(Icons.Default.Refresh, contentDescription = "تحديث الموديلات", tint = palette.accent) }
+                IconButton(onClick = { aiViewModel.removeKey(provider) }) { Icon(Icons.Default.DeleteOutline, contentDescription = "حذف المفتاح", tint = palette.textSecondary) }
+            }
+        }
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it.trim() },
+            placeholder = { Text(if (saved != null) "مفتاح جديد (اختياري)" else "الصق مفتاح API هنا") },
+            singleLine = true,
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = {
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = null)
+                }
+            },
+            colors = noorFieldColors(palette),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("key_${provider.name}")
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            Button(
+                onClick = { aiViewModel.saveKey(provider, input); input = "" },
+                enabled = input.length > 10 && !checking,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),
+                modifier = Modifier.weight(1f)
+            ) { Text(if (checking) "جارٍ التحقق…" else "حفظ وتفعيل") }
+            OutlinedButton(
+                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.keyUrl))) } },
+                modifier = Modifier.weight(1f)
+            ) { Text("احصل على مفتاح", color = palette.accent) }
+        }
+        keyMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.accentLight, modifier = Modifier.padding(top = 6.dp)) }
+    }
+}
+
+// =====================================================================================
+// Chat
+// =====================================================================================
+
+@Composable
+private fun AiChatScreen(
+    aiViewModel: QuranAiCompanionViewModel,
+    mainViewModel: NoorMainViewModel,
+    ai: AiSettings,
+    palette: NoorPalette,
+    onOpenSettings: () -> Unit
+) {
     val messages by aiViewModel.messages.collectAsState()
     val isGenerating by aiViewModel.isGeneratingChat.collectAsState()
     val chatError by aiViewModel.chatError.collectAsState()
@@ -80,25 +257,63 @@ fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel
     val settings by mainViewModel.settings.collectAsState()
     val ayahs by mainViewModel.ayahs.collectAsState()
     var input by remember { mutableStateOf("") }
+    var useReadingContext by remember { mutableStateOf(true) }
     val listState = rememberLazyListState()
 
-    if (!aiViewModel.isAvailable) {
-        Box(modifier = Modifier.fillMaxSize().background(palette.background).padding(20.dp), contentAlignment = Alignment.Center) {
-            NoorCard {
-                SectionHeader(title = "المساعد القرآني", subtitle = "غير مفعّل في هذه النسخة", icon = Icons.Default.AutoAwesome)
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(QuranAiCompanionViewModel.UNAVAILABLE_MESSAGE, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-            }
+    val currentAyah = ayahs.firstOrNull { it.surahNumber == settings.lastSurah && it.numberInSurah == settings.lastAyah }
+        ?: ayahs.firstOrNull()
+    val readingContext = currentAyah?.let { a ->
+        buildString {
+            append("سورة ${surah.nameArabic}، الآية ${a.numberInSurah}: ﴿${a.textUthmani}﴾")
+            a.tafsir?.let { append("\n${settings.tafsirSource.arabicName}: $it") }
         }
-        return
     }
+    val contextToSend = if (useReadingContext) readingContext else null
 
+    val chosen = ai.availableModels().firstOrNull { it.key == ai.preferredModelKey }
     val itemCount = messages.size + 2
     LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(itemCount - 1)
+        if (messages.size > 1) listState.animateScrollToItem(itemCount - 1)
     }
 
     Column(modifier = Modifier.fillMaxSize().background(palette.background).imePadding()) {
+        // Model bar
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.card)
+                    .clickable(onClick = onOpenSettings)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("ai_model_picker"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        chosen?.displayName ?: "تلقائي: أفضل موديل متاح",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "${ai.availableModels().size} موديل • ${if (ai.autoFallback) "تحويل تلقائي عند التوقف" else "بدون تحويل"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                }
+                Icon(Icons.Default.ExpandMore, contentDescription = "اختيار الموديل", tint = palette.accent)
+            }
+            IconButton(onClick = aiViewModel::clearChat) { Icon(Icons.Default.DeleteOutline, contentDescription = "محادثة جديدة", tint = palette.textSecondary) }
+            IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "إعدادات المساعد", tint = palette.accent) }
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -106,15 +321,13 @@ fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                // Structured insight for an ayah (opened from the mushaf, or the current reading position).
                 when (val state = insightState) {
                     AiInsightState.Idle -> NoorCard {
-                        SectionHeader(title = "تدبّر آية", subtitle = "اختر أي آية من المصحف واضغط «تدبّر مع المساعد»", icon = Icons.Default.AutoAwesome)
-                        val current = ayahs.firstOrNull { it.numberInSurah == settings.lastAyah && it.surahNumber == settings.lastSurah }
-                        if (current != null) {
+                        SectionHeader(title = "تدبّر آية", subtitle = "من المصحف اضغط على أي آية ثم «تدبّر مع المساعد»", icon = Icons.Default.AutoAwesome)
+                        if (currentAyah != null) {
                             AssistChip(
-                                onClick = { aiViewModel.analyzeAyahStructured(surah.nameArabic, current.numberInSurah, current.textUthmani) },
-                                label = { Text("تدبّر آخر آية قرأتها (${surah.nameArabic}: ${current.numberInSurah})") },
+                                onClick = { aiViewModel.analyzeAyahStructured(surah.nameArabic, currentAyah.numberInSurah, currentAyah.textUthmani, currentAyah.tafsir) },
+                                label = { Text("تدبّر آخر آية قرأتها (${surah.nameArabic}: ${currentAyah.numberInSurah})") },
                                 colors = AssistChipDefaults.assistChipColors(labelColor = palette.accent),
                                 modifier = Modifier.padding(top = 6.dp)
                             )
@@ -124,12 +337,15 @@ fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), color = palette.accent, strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("يتدبّر المساعد الآية الآن…", color = palette.text)
+                            Text("يتدبّر المساعد الآية الآن…", color = palette.text, modifier = Modifier.weight(1f))
+                            IconButton(onClick = aiViewModel::clearInsight) { Icon(Icons.Default.Close, contentDescription = "إلغاء", tint = palette.textSecondary) }
                         }
                     }
                     is AiInsightState.Error -> NoorCard {
-                        Text(state.message, color = palette.error)
-                        IconButton(onClick = aiViewModel::clearInsight) { Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = palette.textSecondary) }
+                        Row {
+                            Text(state.message, color = palette.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = aiViewModel::clearInsight) { Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = palette.textSecondary) }
+                        }
                     }
                     is AiInsightState.Success -> InsightCard(state, palette, onClose = aiViewModel::clearInsight)
                 }
@@ -138,26 +354,38 @@ fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(QUICK_PROMPTS) { prompt ->
                         AssistChip(
-                            onClick = { if (!isGenerating) aiViewModel.sendChatMessage(prompt) },
+                            onClick = { if (!isGenerating) aiViewModel.sendChatMessage(prompt, contextToSend) },
                             label = { Text(prompt, style = MaterialTheme.typography.labelMedium) },
                             colors = AssistChipDefaults.assistChipColors(labelColor = palette.accent)
                         )
                     }
                 }
             }
-            items(messages, key = { it.id }) { message -> ChatBubble(message, palette) }
+            items(messages, key = { it.id }) { message ->
+                ChatBubble(
+                    message = message,
+                    palette = palette,
+                    isLastAnswer = !message.isUser && message == messages.lastOrNull() && message.id != "welcome",
+                    onRegenerate = { aiViewModel.regenerateLast(contextToSend) }
+                )
+            }
         }
 
         chatError?.let {
             Text(it, color = palette.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
         }
-        Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp).padding(start = 6.dp)) {
-            Icon(Icons.Default.Info, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(14.dp).padding(top = 2.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                "إجابات المساعد للاستئناس وقد تخطئ؛ ارجع للتفاسير المعتمدة ولأهل العلم في الفتوى.",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp)) {
+            FilterChip(
+                selected = useReadingContext,
+                onClick = { useReadingContext = !useReadingContext },
+                leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = {
+                    Text(
+                        if (currentAyah != null) "اربط بالآية الحالية (${surah.nameArabic}: ${currentAyah.numberInSurah})" else "اربط بالآية الحالية",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent.copy(alpha = 0.2f), selectedLabelColor = palette.accent, selectedLeadingIconColor = palette.accent, labelColor = palette.textSecondary)
             )
         }
         Row(
@@ -166,9 +394,9 @@ fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel
         ) {
             OutlinedTextField(
                 value = input,
-                onValueChange = { input = it.take(1000) },
+                onValueChange = { input = it.take(2000) },
                 placeholder = { Text("اسأل عن آية، حكم تجويد، أو خطة حفظ…") },
-                maxLines = 4,
+                maxLines = 5,
                 colors = noorFieldColors(palette),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.weight(1f).testTag("ai_input")
@@ -176,32 +404,40 @@ fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel
             Spacer(modifier = Modifier.width(6.dp))
             IconButton(
                 onClick = {
-                    if (input.isNotBlank() && !isGenerating) {
-                        aiViewModel.sendChatMessage(input)
+                    if (isGenerating) aiViewModel.stopGenerating()
+                    else if (input.isNotBlank()) {
+                        aiViewModel.sendChatMessage(input, contextToSend)
                         input = ""
                     }
                 },
-                enabled = input.isNotBlank() && !isGenerating,
+                enabled = isGenerating || input.isNotBlank(),
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (input.isNotBlank() && !isGenerating) palette.accent else palette.accent.copy(alpha = 0.3f))
+                    .background(if (isGenerating || input.isNotBlank()) palette.accent else palette.accent.copy(alpha = 0.3f))
                     .testTag("ai_send")
             ) {
-                if (isGenerating) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = palette.background, strokeWidth = 2.dp)
+                if (isGenerating) Icon(Icons.Default.Stop, contentDescription = "إيقاف", tint = palette.background)
                 else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "إرسال", tint = palette.background)
             }
         }
+        Text(
+            "إجابات المساعد للاستئناس وقد تخطئ؛ ارجع للتفاسير المعتمدة ولأهل العلم في الفتوى.",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)
+        )
     }
 }
 
 @Composable
-private fun ChatBubble(message: AiChatMessage, palette: NoorPalette) {
+private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswer: Boolean, onRegenerate: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
     val shape = if (message.isUser) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (message.isUser) Arrangement.Start else Arrangement.End) {
         Column(
             modifier = Modifier
-                .widthIn(max = 320.dp)
+                .widthIn(max = 330.dp)
                 .clip(shape)
                 .background(if (message.isUser) palette.accent.copy(alpha = 0.18f) else palette.card)
                 .border(1.dp, palette.accent.copy(alpha = if (message.isUser) 0.35f else 0.12f), shape)
@@ -210,9 +446,21 @@ private fun ChatBubble(message: AiChatMessage, palette: NoorPalette) {
             if (message.isUser) {
                 Text(message.text, color = palette.text, style = MaterialTheme.typography.bodyLarge)
             } else if (message.text.isBlank() && message.isStreaming) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = palette.accent, strokeWidth = 2.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = palette.accent, strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(message.modelLabel?.let { "يكتب: $it" } ?: "يكتب…", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                }
             } else {
                 MarkdownText(markdown = message.text, color = palette.text)
+                if (!message.isStreaming && message.id != "welcome") {
+                    HorizontalDivider(color = palette.accent.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(message.modelLabel.orEmpty(), style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(message.text)) }) { Text("نسخ", style = MaterialTheme.typography.labelSmall, color = palette.accent) }
+                        if (isLastAnswer) TextButton(onClick = onRegenerate) { Text("إجابة أخرى", style = MaterialTheme.typography.labelSmall, color = palette.accent) }
+                    }
+                }
             }
         }
     }
@@ -235,12 +483,12 @@ private fun InsightCard(state: AiInsightState.Success, palette: NoorPalette, onC
             Text(insight.ayahReference, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 19.sp, color = palette.accent, modifier = Modifier.weight(1f))
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = palette.textSecondary) }
         }
-        InsightSection("المعنى الإجمالي", insight.coreMeaning, palette)
-        if (insight.tajweedRules.isNotEmpty()) {
-            InsightSection("أحكام التجويد", insight.tajweedRules.joinToString("\n") { "• $it" }, palette)
-        }
+        InsightSection("المعنى والتدبر", insight.coreMeaning, palette)
+        if (insight.tajweedRules.isNotEmpty()) InsightSection("أحكام التجويد", insight.tajweedRules.joinToString("\n") { "• $it" }, palette)
         InsightSection("عمل تطبيقي اليوم", insight.practicalAction, palette)
         InsightSection("نصيحة للحفظ", insight.memorizationTip, palette)
+        if (insight.relatedAyat.isNotEmpty()) InsightSection("آيات ذات صلة", insight.relatedAyat.joinToString("\n") { "• $it" }, palette)
+        insight.modelLabel?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, modifier = Modifier.padding(top = 8.dp)) }
     }
 }
 
@@ -249,4 +497,97 @@ private fun InsightSection(title: String, body: String, palette: NoorPalette) {
     if (body.isBlank()) return
     Text(title, style = MaterialTheme.typography.titleSmall, color = palette.accentLight, modifier = Modifier.padding(top = 10.dp))
     Text(body, style = MaterialTheme.typography.bodyMedium, color = palette.text)
+}
+
+// =====================================================================================
+// Settings sheet: keys, model list, fallback
+// =====================================================================================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AiSettingsSheet(aiViewModel: QuranAiCompanionViewModel, palette: NoorPalette, onDismiss: () -> Unit) {
+    val ai by aiViewModel.aiSettings.collectAsState()
+    var showKeys by remember { mutableStateOf(!ai.hasAnyKey) }
+    ModalBottomSheet(
+        onDismissRequest = { aiViewModel.clearKeyMessage(); onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface
+    ) {
+        LazyColumn(
+            modifier = Modifier.heightIn(max = 640.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            item {
+                Text("الموديلات", fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = palette.accent)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("تحويل تلقائي لموديل آخر", color = palette.text, style = MaterialTheme.typography.bodyLarge)
+                        Text("لو الموديل اتقفل أو وصل للحد، المساعد يجرب اللي بعده (وبعدين المزوّد التاني)", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = ai.autoFallback,
+                        onCheckedChange = aiViewModel::setAutoFallback,
+                        colors = SwitchDefaults.colors(checkedThumbColor = palette.background, checkedTrackColor = palette.accent)
+                    )
+                }
+                ModelRow(title = "تلقائي: أفضل موديل متاح", subtitle = "يختار الأحدث والأقوى ويتنقل لو حصلت مشكلة", selected = ai.preferredModelKey == null, palette = palette) {
+                    aiViewModel.selectModel(null)
+                }
+            }
+            AiProvider.entries.filter { ai.keyFor(it) != null }.forEach { provider ->
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                        Text(provider.arabicName, style = MaterialTheme.typography.titleMedium, color = palette.accent, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { aiViewModel.refreshModels(provider) }) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                            Text(" تحديث", color = palette.accent, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                val list: List<AiModel> = ai.availableModels().filter { it.provider == provider }
+                items(list, key = { it.key }) { model ->
+                    ModelRow(
+                        title = model.displayName,
+                        subtitle = model.id,
+                        selected = ai.preferredModelKey == model.key,
+                        palette = palette
+                    ) { aiViewModel.selectModel(model) }
+                }
+            }
+            item {
+                TextButton(onClick = { showKeys = !showKeys }, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(if (showKeys) "إخفاء المفاتيح" else "إدارة المفاتيح (Gemini / Grok)", color = palette.accent)
+                }
+            }
+            if (showKeys) {
+                items(AiProvider.entries) { provider -> KeyEditorCard(aiViewModel, provider, palette) }
+                item { HowToGetKey(palette) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelRow(title: String, subtitle: String, selected: Boolean, palette: NoorPalette, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) palette.accent.copy(alpha = 0.14f) else palette.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (selected) palette.accent else palette.textSecondary
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = palette.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+    }
 }

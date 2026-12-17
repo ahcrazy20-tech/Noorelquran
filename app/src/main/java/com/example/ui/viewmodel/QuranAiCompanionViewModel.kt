@@ -1,17 +1,18 @@
 package com.example.ui.viewmodel
 
-import android.util.Log
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
-import com.example.util.FirebaseSupport
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
+import com.example.data.ai.AiCallException
+import com.example.data.ai.AiClient
+import com.example.data.ai.AiModel
+import com.example.data.ai.AiProvider
+import com.example.data.ai.AiSettings
+import com.example.data.ai.AiSettingsStore
+import com.example.data.ai.AiTurn
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +26,9 @@ data class AiChatMessage(
     val id: String,
     val isUser: Boolean,
     val text: String,
-    val isStreaming: Boolean = false
+    val isStreaming: Boolean = false,
+    /** Model that wrote this answer, e.g. "Google Gemini • gemini-2.5-pro". */
+    val modelLabel: String? = null
 )
 
 data class StructuredAyahInsight(
@@ -33,7 +36,9 @@ data class StructuredAyahInsight(
     val coreMeaning: String,
     val tajweedRules: List<String>,
     val practicalAction: String,
-    val memorizationTip: String
+    val memorizationTip: String,
+    val relatedAyat: List<String> = emptyList(),
+    val modelLabel: String? = null
 )
 
 sealed interface AiInsightState {
@@ -43,65 +48,35 @@ sealed interface AiInsightState {
     data class Error(val message: String) : AiInsightState
 }
 
-/** Model used by the AI companion (Firebase AI Logic). Change here to upgrade the model. */
-const val QURAN_AI_MODEL = "gemini-3.8-flash"
-
+/**
+ * The Quran companion. Talks to Gemini or Grok directly with the user's own API key, lists every
+ * model the key can use, and automatically moves on to the next model when one is blocked,
+ * retired or rate-limited.
+ */
 class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(application) {
 
-    /** The AI companion needs Firebase; builds without it show a friendly explanation instead. */
-    val isAvailable: Boolean = FirebaseSupport.isConfigured(application)
-
+    private val store = AiSettingsStore.get(application)
+    val aiSettings: StateFlow<AiSettings> = store.settings
 
     private val systemPrompt = """
-        أنت "نور المرتل"، عالم ومعلّم قرآني ذكي ومتخصص في علوم القرآن الكريم، التفسير الميسر والتحليلي، أحكام التجويد ومخارج الحروف، القراءات العشر، وتثبيت الحفظ والختمات.
-        تحدث بلغة عربية فصيحة، دافئة، واضحة، ومنظمة بالنقاط، مع الاستشهاد بالآيات الكريمة بدقة وذكر اسم السورة ورقم الآية.
-        انسب التفسير إلى مصادره المعتمدة (كالميسر وابن كثير والسعدي)، ولا تنسب إلى القرآن ما ليس فيه.
-        إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح، وفي المسائل الفقهية الخلافية أو الفتاوى الشخصية انصح بالرجوع إلى أهل العلم.
+        أنت "نور المرتل"، معلّم قرآني متمكن في التفسير وعلوم القرآن والتجويد والقراءات وتثبيت الحفظ.
+        قواعد إجابتك:
+        - اكتب بعربية فصيحة واضحة ودافئة، ونظّم الإجابة بعناوين قصيرة ونقاط عند الحاجة (Markdown).
+        - عند الاستشهاد بآية اكتبها بين قوسين ﴿ ﴾ واذكر اسم السورة ورقم الآية، ولا تنسب إلى القرآن ما ليس فيه أبداً.
+        - انسب التفسير إلى مصدره (الطبري، ابن كثير، السعدي، الميسر…) والحديث إلى مخرّجه مع درجته إن عُرفت.
+        - في التجويد اذكر الحكم وسببه ومثالاً من الآية نفسها.
+        - إذا لم تكن متأكداً فقل ذلك صراحة، وفي الفتاوى والمسائل الخلافية اعرض الأقوال باختصار وانصح بالرجوع لأهل العلم.
+        - إذا أُرفق "سياق القراءة الحالية" فاعتمد عليه في الإجابة إن كان السؤال متعلقاً به.
+        - كن عملياً: اختم الإجابات الطويلة بخطوة تطبيقية واحدة.
     """.trimIndent()
 
-    private val chatModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = QURAN_AI_MODEL,
-            systemInstruction = content { text(systemPrompt) }
-        )
-    }
-
-    private val structuredInsightSchema = Schema.obj(
-        properties = mapOf(
-            "ayahReference" to Schema.string(description = "اسم السورة ورقم الآية"),
-            "coreMeaning" to Schema.string(description = "التفسير والتدبر الإيماني العميق للآية"),
-            "tajweedRules" to Schema.array(
-                items = Schema.string(),
-                description = "أبرز أحكام التجويد ومخارج الحروف في هذه الآية"
-            ),
-            "practicalAction" to Schema.string(description = "كيف نطبق هذه الآية عملياً في حياتنا اليومية"),
-            "memorizationTip" to Schema.string(description = "نصيحة ذهبية لربط الآية وتثبيت حفظها"
-            )
-        )
+    private val welcome = AiChatMessage(
+        id = "welcome",
+        isUser = false,
+        text = "السلام عليكم ورحمة الله وبركاته! أنا رفيقك القرآني في **نور المرتل**.\n\nاسألني عن:\n• **تفسير وتدبر** أي آية أو سورة.\n• **أحكام التجويد** وكيفية النطق.\n• **خطة حفظ ومراجعة** تناسب وقتك.\n• **البحث الموضوعي** عن آيات الصبر والرزق والسكينة وغيرها."
     )
 
-    private val structuredModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = QURAN_AI_MODEL,
-            systemInstruction = content { text(systemPrompt) },
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = structuredInsightSchema
-            }
-        )
-    }
-
-    private val chatSession by lazy { chatModel.startChat() }
-
-    private val _messages = MutableStateFlow(
-        listOf(
-            AiChatMessage(
-                id = "welcome",
-                isUser = false,
-                text = "السلام عليكم ورحمة الله وبركاته! أنا رفيقك القرآني الذكي في **نور المرتل**.\n\nيمكنك سؤالي مباشرة عن:\n• **تفسير وتدبر** أي آية أو سورة في القرآن الكريم.\n• **أحكام التجويد** (الإخفاء، الإدغام، المدود، القلقلة) وكيفية نطق الآيات.\n• **خطة حفظ ومراجعة** مخصصة أو تثبيت المتشابهات القرآنية.\n• **البحث الموضوعي** عن الآيات التي تتحدث عن الصبر، الرزق، السكينة، أو الدعاء."
-            )
-        )
-    )
+    private val _messages = MutableStateFlow(listOf(welcome))
     val messages: StateFlow<List<AiChatMessage>> = _messages.asStateFlow()
 
     private val _isGeneratingChat = MutableStateFlow(false)
@@ -113,137 +88,256 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
     private val _insightState = MutableStateFlow<AiInsightState>(AiInsightState.Idle)
     val insightState: StateFlow<AiInsightState> = _insightState.asStateFlow()
 
-    fun sendChatMessage(userPrompt: String) {
-        val cleanPrompt = userPrompt.trim()
-        if (cleanPrompt.isEmpty() || _isGeneratingChat.value) return
-        if (!isAvailable) {
-            _chatError.value = UNAVAILABLE_MESSAGE
-            return
-        }
+    private val _keyCheck = MutableStateFlow<String?>(null)
+    /** Progress / result text while a key is being verified. */
+    val keyCheckMessage: StateFlow<String?> = _keyCheck.asStateFlow()
 
-        _chatError.value = null
-        val userMsg = AiChatMessage(
-            id = "u_${System.currentTimeMillis()}",
-            isUser = true,
-            text = cleanPrompt
-        )
-        val assistantMsgId = "a_${System.currentTimeMillis()}"
-        val placeholderMsg = AiChatMessage(
-            id = assistantMsgId,
-            isUser = false,
-            text = "",
-            isStreaming = true
-        )
-        _messages.value = _messages.value + userMsg + placeholderMsg
-        _isGeneratingChat.value = true
+    private val _isCheckingKey = MutableStateFlow(false)
+    val isCheckingKey: StateFlow<Boolean> = _isCheckingKey.asStateFlow()
 
+    private var chatJob: Job? = null
+    private var insightJob: Job? = null
+
+    init {
+        // Refresh model lists in the background so newly released models appear automatically.
+        AiProvider.entries.forEach { p -> if (store.current.keyFor(p) != null) refreshModels(p, quiet = true) }
+    }
+
+    // ------------------------------------------------------------------ keys & models
+
+    fun saveKey(provider: AiProvider, rawKey: String) {
+        val key = rawKey.trim()
+        if (key.isEmpty()) return
         viewModelScope.launch {
-            val accumulatedText = StringBuilder()
+            _isCheckingKey.value = true
+            _keyCheck.value = "جارٍ التحقق من المفتاح وجلب الموديلات…"
             try {
-                withTimeout(60_000L) {
-                    chatSession.sendMessageStream(cleanPrompt).collect { chunk ->
-                        val chunkText = chunk.text.orEmpty()
-                        accumulatedText.append(chunkText)
-                        val updatedText = accumulatedText.toString()
-                        _messages.value = _messages.value.map { msg ->
-                            if (msg.id == assistantMsgId) {
-                                msg.copy(text = updatedText, isStreaming = true)
-                            } else {
-                                msg
-                            }
-                        }
-                    }
-                }
-                val finalOut = accumulatedText.toString().trim()
-                if (finalOut.isNotEmpty()) {
-                    _messages.value = _messages.value.map { msg ->
-                        if (msg.id == assistantMsgId) {
-                            msg.copy(text = finalOut, isStreaming = false)
-                        } else {
-                            msg
-                        }
-                    }
-                } else {
-                    _messages.value = _messages.value.filterNot { it.id == assistantMsgId }
-                    _chatError.value = "أعاد النموذج استجابة فارغة، يرجى المحاولة مرة أخرى."
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI chat streaming timed out", e)
-                _messages.value = _messages.value.filterNot { it.id == assistantMsgId && it.text.isBlank() }
-                _chatError.value = "انتهت مهلة الاتصال بالمساعد الذكي بعد 60 ثانية. يرجى المحاولة مرة أخرى."
+                val models = AiClient.listModels(provider, key)
+                store.update { it.copy(keys = it.keys + (provider to key), models = it.models + (provider to models)) }
+                _keyCheck.value = "تم ✓ ${provider.arabicName}: ${models.size} موديل متاح"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Firebase AI chat generation failed", e)
-                _messages.value = _messages.value.filterNot { it.id == assistantMsgId && it.text.isBlank() }
-                _chatError.value = e.localizedMessage ?: "تعذر الاتصال بالمساعد الذكي."
+                Log.w(TAG, "key check failed", e)
+                if (e is AiCallException && e.skipProvider) {
+                    _keyCheck.value = e.message
+                } else {
+                    // Network trouble: keep the key and use the built-in model list.
+                    store.update { it.copy(keys = it.keys + (provider to key)) }
+                    _keyCheck.value = "تم حفظ المفتاح، وتعذر جلب قائمة الموديلات الآن (${e.message ?: "لا يوجد اتصال"})"
+                }
+            } finally {
+                _isCheckingKey.value = false
+            }
+        }
+    }
+
+    fun removeKey(provider: AiProvider) {
+        store.update { s ->
+            s.copy(
+                keys = s.keys - provider,
+                models = s.models - provider,
+                preferredModelKey = s.preferredModelKey?.takeUnless { it.startsWith("${provider.name}:") }
+            )
+        }
+        _keyCheck.value = null
+    }
+
+    fun refreshModels(provider: AiProvider, quiet: Boolean = false) {
+        val key = store.current.keyFor(provider) ?: return
+        viewModelScope.launch {
+            try {
+                val models = AiClient.listModels(provider, key)
+                if (models.isNotEmpty()) store.update { it.copy(models = it.models + (provider to models)) }
+                if (!quiet) _keyCheck.value = "تم تحديث قائمة ${provider.arabicName}: ${models.size} موديل"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!quiet) _keyCheck.value = e.message ?: "تعذر تحديث القائمة"
+            }
+        }
+    }
+
+    /** null = automatic (best available model). */
+    fun selectModel(model: AiModel?) = store.update { it.copy(preferredModelKey = model?.key) }
+
+    fun setAutoFallback(enabled: Boolean) = store.update { it.copy(autoFallback = enabled) }
+
+    fun clearKeyMessage() {
+        _keyCheck.value = null
+    }
+
+    // ------------------------------------------------------------------ chat
+
+    fun clearChat() {
+        chatJob?.cancel()
+        _messages.value = listOf(welcome)
+        _chatError.value = null
+        _isGeneratingChat.value = false
+    }
+
+    fun stopGenerating() {
+        chatJob?.cancel()
+    }
+
+    /**
+     * Sends a question. [readingContext] (current ayah and its tafsir) is attached invisibly so the
+     * answer is grounded in what the user is reading.
+     */
+    fun sendChatMessage(userPrompt: String, readingContext: String? = null) {
+        val cleanPrompt = userPrompt.trim()
+        if (cleanPrompt.isEmpty() || _isGeneratingChat.value) return
+        val attempts = store.current.attemptOrder()
+        if (attempts.isEmpty()) {
+            _chatError.value = NO_KEY_MESSAGE
+            return
+        }
+        _chatError.value = null
+        val history = _messages.value.filter { it.id != "welcome" && it.text.isNotBlank() }.takeLast(24)
+            .map { AiTurn(it.isUser, it.text) }
+        val promptForModel = if (readingContext.isNullOrBlank()) cleanPrompt
+        else "سياق القراءة الحالية:\n$readingContext\n\nسؤالي: $cleanPrompt"
+
+        val now = System.currentTimeMillis()
+        val assistantId = "a_$now"
+        _messages.value = _messages.value + AiChatMessage("u_$now", true, cleanPrompt) +
+            AiChatMessage(assistantId, false, "", isStreaming = true)
+        _isGeneratingChat.value = true
+
+        chatJob = viewModelScope.launch {
+            val failures = mutableListOf<String>()
+            val skippedProviders = mutableSetOf<AiProvider>()
+            var answered = false
+            try {
+                for (model in attempts) {
+                    if (model.provider in skippedProviders) continue
+                    val key = store.current.keyFor(model.provider) ?: continue
+                    val label = "${model.provider.arabicName} • ${model.id}"
+                    val buffer = StringBuilder()
+                    updateMessage(assistantId) { it.copy(text = "", isStreaming = true, modelLabel = label) }
+                    try {
+                        withTimeout(150_000L) {
+                            AiClient.streamChat(model, key, systemPrompt, history + AiTurn(true, promptForModel)) { delta ->
+                                buffer.append(delta)
+                                val text = buffer.toString()
+                                updateMessage(assistantId) { it.copy(text = text) }
+                            }
+                        }
+                        updateMessage(assistantId) { it.copy(text = buffer.toString().trim(), isStreaming = false) }
+                        answered = true
+                        break
+                    } catch (e: CancellationException) {
+                        if (e is kotlinx.coroutines.TimeoutCancellationException && buffer.isEmpty()) {
+                            failures += "${model.id}: انتهت المهلة"
+                            continue
+                        }
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "model ${model.key} failed", e)
+                        if (buffer.isNotEmpty()) {
+                            // Partial answer already shown: keep it instead of switching mid-way.
+                            updateMessage(assistantId) { it.copy(text = buffer.toString().trim() + "\n\n_(انقطع الاتصال قبل اكتمال الإجابة)_", isStreaming = false) }
+                            answered = true
+                            break
+                        }
+                        failures += "${model.id}: ${e.message}"
+                        if (e is AiCallException && e.skipProvider) skippedProviders += model.provider
+                    }
+                }
+                if (!answered) {
+                    _messages.value = _messages.value.filterNot { it.id == assistantId }
+                    _chatError.value = "تعذر الحصول على إجابة من كل الموديلات المتاحة:\n" + failures.take(4).joinToString("\n")
+                } else if (failures.isNotEmpty()) {
+                    _chatError.value = null
+                }
+            } catch (e: CancellationException) {
+                val partial = _messages.value.firstOrNull { it.id == assistantId }?.text.orEmpty()
+                if (partial.isBlank()) _messages.value = _messages.value.filterNot { it.id == assistantId }
+                else updateMessage(assistantId) { it.copy(isStreaming = false) }
+                throw e
             } finally {
                 _isGeneratingChat.value = false
             }
         }
     }
 
-    fun analyzeAyahStructured(surahName: String, ayahNumber: Int, ayahText: String) {
-        if (!isAvailable) {
-            _insightState.value = AiInsightState.Error(UNAVAILABLE_MESSAGE)
+    /** Asks the same question again (for example with another model). */
+    fun regenerateLast(readingContext: String? = null) {
+        if (_isGeneratingChat.value) return
+        val lastUser = _messages.value.lastOrNull { it.isUser } ?: return
+        val index = _messages.value.indexOf(lastUser)
+        _messages.value = _messages.value.take(index)
+        sendChatMessage(lastUser.text, readingContext)
+    }
+
+    private fun updateMessage(id: String, transform: (AiChatMessage) -> AiChatMessage) {
+        _messages.value = _messages.value.map { if (it.id == id) transform(it) else it }
+    }
+
+    // ------------------------------------------------------------------ structured ayah insight
+
+    fun analyzeAyahStructured(surahName: String, ayahNumber: Int, ayahText: String, tafsir: String? = null) {
+        val attempts = store.current.attemptOrder()
+        if (attempts.isEmpty()) {
+            _insightState.value = AiInsightState.Error(NO_KEY_MESSAGE)
             return
         }
         insightJob?.cancel()
-        insightJob =         viewModelScope.launch {
+        insightJob = viewModelScope.launch {
             _insightState.value = AiInsightState.Loading
             val prompt = """
-                قم بتحليل هذه الآية الكريمة تحليلاً قرآنياً شاملاً:
-                سورة $surahName - الآية ($ayahNumber):
-                «$ayahText»
-                اذكر التفسير والتدبر، أهم أحكام التجويد في كلماتها، التطبيق العملي، ونصيحة لتثبيت حفظها.
+                حلّل هذه الآية الكريمة:
+                سورة $surahName - الآية ($ayahNumber): ﴿$ayahText﴾
+                ${if (!tafsir.isNullOrBlank()) "التفسير الميسر المرفق للاستئناس: $tafsir" else ""}
+
+                أعد كائن JSON فقط بهذه المفاتيح:
+                "ayahReference": اسم السورة ورقم الآية،
+                "coreMeaning": المعنى الإجمالي والتدبر في فقرة أو فقرتين،
+                "tajweedRules": مصفوفة نصوص لأهم أحكام التجويد في كلمات الآية مع موضع كل حكم،
+                "practicalAction": تطبيق عملي واحد في الحياة اليومية،
+                "memorizationTip": نصيحة لتثبيت حفظ الآية وربطها بما قبلها،
+                "relatedAyat": مصفوفة من آيتين أو ثلاث ذات صلة بالموضوع مع اسم السورة ورقم الآية.
             """.trimIndent()
-
-            try {
-                val response = withTimeout(60_000L) {
-                    structuredModel.generateContent(prompt)
+            val failures = mutableListOf<String>()
+            val skipped = mutableSetOf<AiProvider>()
+            for (model in attempts) {
+                if (model.provider in skipped) continue
+                val key = store.current.keyFor(model.provider) ?: continue
+                try {
+                    val json = withTimeout(120_000L) { AiClient.generateJson(model, key, systemPrompt, prompt) }
+                    _insightState.value = AiInsightState.Success(json.toInsight(surahName, ayahNumber, "${model.provider.arabicName} • ${model.id}"))
+                    return@launch
+                } catch (e: CancellationException) {
+                    if (e is kotlinx.coroutines.TimeoutCancellationException) { failures += "${model.id}: انتهت المهلة"; continue }
+                    throw e
+                } catch (e: Exception) {
+                    failures += "${model.id}: ${e.message}"
+                    if (e is AiCallException && e.skipProvider) skipped += model.provider
                 }
-                val jsonString = response.text ?: throw IllegalStateException("استجابة فارغة من النموذج.")
-                val json = JSONObject(jsonString)
-                val ref = json.optString("ayahReference", "سورة $surahName - آية $ayahNumber")
-                val meaning = json.optString("coreMeaning", "")
-                val rulesArr = json.optJSONArray("tajweedRules")
-                val rules = if (rulesArr != null) {
-                    (0 until rulesArr.length()).map { rulesArr.getString(it) }
-                } else {
-                    emptyList()
-                }
-                val action = json.optString("practicalAction", "")
-                val tip = json.optString("memorizationTip", "")
-
-                _insightState.value = AiInsightState.Success(
-                    StructuredAyahInsight(
-                        ayahReference = ref,
-                        coreMeaning = meaning,
-                        tajweedRules = rules,
-                        practicalAction = action,
-                        memorizationTip = tip
-                    )
-                )
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Structured Ayah analysis timed out", e)
-                _insightState.value = AiInsightState.Error("انتهت مهلة تحليل الآية (60 ثانية). حاول مجدداً.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Structured Ayah analysis failed", e)
-                _insightState.value = AiInsightState.Error(e.localizedMessage ?: "تعذر تحليل الآية الكريمة.")
             }
+            _insightState.value = AiInsightState.Error("تعذر تحليل الآية:\n" + failures.take(4).joinToString("\n"))
         }
     }
 
-    private var insightJob: kotlinx.coroutines.Job? = null
+    private fun JSONObject.toInsight(surahName: String, ayahNumber: Int, label: String): StructuredAyahInsight {
+        fun list(name: String) = optJSONArray(name)?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
+        return StructuredAyahInsight(
+            ayahReference = optString("ayahReference").ifBlank { "سورة $surahName - آية $ayahNumber" },
+            coreMeaning = optString("coreMeaning"),
+            tajweedRules = list("tajweedRules"),
+            practicalAction = optString("practicalAction"),
+            memorizationTip = optString("memorizationTip"),
+            relatedAyat = list("relatedAyat"),
+            modelLabel = label
+        )
+    }
 
     fun clearInsight() {
+        insightJob?.cancel()
         _insightState.value = AiInsightState.Idle
     }
 
     companion object {
-        const val UNAVAILABLE_MESSAGE =
-            "المساعد الذكي يحتاج ربط التطبيق بـ Firebase (ملف google-services.json). باقي مزايا التطبيق تعمل بالكامل بدونه."
+        const val NO_KEY_MESSAGE = "أضف مفتاح Gemini أو Grok من إعدادات المساعد لتفعيله (المفتاح مجاني من Google AI Studio)."
     }
 }
