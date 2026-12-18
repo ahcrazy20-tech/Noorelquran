@@ -457,6 +457,12 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         player.play(audioFor(verses), start, s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value)
     }
 
+    /** True while the page-by-page mushaf is on screen (volume keys then turn pages). */
+    @Volatile var mushafPageVisible: Boolean = false
+    private val _pageTurns = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 4)
+    val pageTurns: kotlinx.coroutines.flow.SharedFlow<Int> = _pageTurns
+    fun requestPageTurn(delta: Int) { _pageTurns.tryEmit(delta) }
+
     /** Plays a whole page [loops] times in a row (listen-and-repeat for memorising the page). */
     fun playPageLoop(page: Int, loops: Int) {
         val verses = store.page(page)

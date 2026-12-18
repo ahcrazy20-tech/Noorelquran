@@ -98,6 +98,26 @@ fun NotificationCenterCard(viewModel: NoorMainViewModel, palette: NoorPalette) {
         Spacer(Modifier.height(6.dp))
         items.forEach { HealthRow(it, palette) }
 
+        if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.accent.copy(alpha = 0.10f))
+                    .padding(10.dp)
+            ) {
+                Text("موبايل سامسونج؟", style = MaterialTheme.typography.titleSmall, color = palette.accent)
+                Text(
+                    "سامسونج بتعرض الإشعار كأيقونة صغيرة فوق لو «شكل الإشعار المنبثق» على «مختصر». " +
+                        "خليه «مفصّل»: الإعدادات ← الإشعارات ← نمط الإشعار المنبثق ← مفصّل (أو أضف نور المرتل للتطبيقات اللي تظهر مفصّلة).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.text
+                )
+                TextButton(onClick = { openSystemNotificationSettings(context) }) { Text("افتح إعدادات الإشعارات", color = palette.accent) }
+            }
+        }
+
         // ---- Upcoming ----
         val upcoming = remember(tick) { upcomingAlerts(context) }
         if (upcoming.isNotEmpty()) {
@@ -281,4 +301,14 @@ private fun openChannelSettings(context: Context, alert: NoorAlert) {
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         .putExtra(Settings.EXTRA_CHANNEL_ID, alert.channelId)
     if (runCatching { context.startActivity(intent) }.isFailure) openAppNotificationSettings(context)
+}
+
+private fun openSystemNotificationSettings(context: Context) {
+    val tries = listOf(
+        Intent("android.settings.NOTIFICATION_SETTINGS"),
+        Intent(Settings.ACTION_SETTINGS)
+    )
+    for (i in tries) {
+        if (runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
 }

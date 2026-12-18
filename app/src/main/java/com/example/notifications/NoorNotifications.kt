@@ -287,8 +287,8 @@ object NoorNotifications {
     ): Boolean {
         ensureChannels(context)
         if (!canPost(context)) return false
+        // Not grouped: a grouped reminder is shown collapsed to one small line in the shade.
         val b = builder(context, alert, title, body, id)
-            .setGroup(alert.group.id)
         if (timeoutMinutes != null && timeoutMinutes > 0) b.setTimeoutAfter(timeoutMinutes * 60_000L)
         if (alert.openTab != null) {
             val label = when (alert.openTab) {
@@ -307,31 +307,11 @@ object NoorNotifications {
         return try {
             val nm = NotificationManagerCompat.from(context)
             nm.notify(id, b.build())
-            postGroupSummary(context, alert)
+            NoorGroup.entries.forEach { g -> runCatching { nm.cancel(g.summaryId) } }
             true
         } catch (e: SecurityException) {
             false
         }
-    }
-
-    /** A silent summary so reminders of one section are stacked together instead of flooding the shade. */
-    private fun postGroupSummary(context: Context, alert: NoorAlert) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
-        val g = alert.group
-        val summary = NotificationCompat.Builder(context, alert.channelId)
-            .setSmallIcon(R.drawable.ic_stat_noor)
-            .setColor(alert.color)
-            .setContentTitle(g.arabicName)
-            .setContentText("نور المرتل")
-            .setStyle(NotificationCompat.InboxStyle().setSummaryText(g.arabicName))
-            .setGroup(g.id)
-            .setGroupSummary(true)
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-            .setSilent(true)
-            .setAutoCancel(true)
-            .setContentIntent(launchIntent(context, g.summaryId, alert.openTab))
-            .build()
-        runCatching { NotificationManagerCompat.from(context).notify(g.summaryId, summary) }
     }
 
     /** Backwards-compatible helper used by older call sites. */
