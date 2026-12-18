@@ -311,6 +311,7 @@ class BackupManager private constructor(private val context: Context) {
                 val dir = File(context.filesDir, "journeys").apply { mkdirs() }
                 j.keys().forEach { k -> if (k.all { it.isDigit() }) runCatching { File(dir, "$k.json").writeText(j.getString(k)) } }
             }
+            Unit
         }
     }
 
