@@ -321,7 +321,8 @@ fun MushafScreen(
                     }
                 }
 
-                WirdStrip(khatmat, palette) { viewModel.navigate("khatmat") }
+                // On the page view every millimetre goes to the page itself.
+                if (!isPageMode) WirdStrip(khatmat, palette) { viewModel.navigate("khatmat") }
 
                 // ---- Tafsir status ----
                 if (!isPageMode && settings.showTafsirByDefault) {
@@ -488,6 +489,16 @@ fun MushafScreen(
                     kotlinx.coroutines.delay(autoTurn * 1000L)
                     if (pagerState.currentPage < TOTAL_PAGES - 1) pagerState.animateScrollToPage(pagerState.currentPage + 1)
                 }
+                DisposableEffect(Unit) {
+                    viewModel.mushafPageVisible = true
+                    onDispose { viewModel.mushafPageVisible = false }
+                }
+                LaunchedEffect(pagerState) {
+                    viewModel.pageTurns.collect { d ->
+                        val target = (pagerState.currentPage + d).coerceIn(0, TOTAL_PAGES - 1)
+                        if (target != pagerState.currentPage) pagerState.animateScrollToPage(target)
+                    }
+                }
                 LaunchedEffect(pagerState) {
                     snapshotFlow { pagerState.settledPage }
                         .distinctUntilChanged()
@@ -523,7 +534,7 @@ fun MushafScreen(
                         val hidden = if (hifzTest) pageAyahs.map { it.id }.filter { it !in revealed }.toSet() else emptySet()
                         // Only flips when the sheet being turned changes, not on every frame of the drag.
                         val onTop by remember(pageIndex) {
-                            androidx.compose.runtime.derivedStateOf { (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction > 0f }
+                            androidx.compose.runtime.derivedStateOf { (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction >= -0.001f }
                         }
                         Box(Modifier.fillMaxSize().bookPageTurn(pagerState, pageIndex, rtl, onTop)) {
                         MushafPageFrame(
@@ -1433,6 +1444,8 @@ private fun Modifier.bookPageTurn(state: androidx.compose.foundation.pager.Pager
         val w = size.width
         // Cancel the pager's slide so the pages stay stacked in place.
         translationX = if (rtl) -o * w else o * w
+        // Pages that are fully turned away or fully covered are not drawn at all.
+        alpha = if (o >= 0.999f || o <= -0.999f) 0f else 1f
         if (o > 0f) {
             val t = o.coerceIn(0f, 1f)
             cameraDistance = 14f * density

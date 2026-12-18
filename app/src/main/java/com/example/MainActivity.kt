@@ -121,6 +121,18 @@ class MainActivity : ComponentActivity() {
 
     private val launchState = mutableStateOf(LaunchRequest())
 
+    /** Volume keys turn the mushaf pages while reading (not while a recitation plays). */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) {
+            val vm = androidx.lifecycle.ViewModelProvider(this)[NoorMainViewModel::class.java]
+            if (vm.mushafPageVisible && !vm.isPlaying.value) {
+                vm.requestPageTurn(if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) 1 else -1)
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

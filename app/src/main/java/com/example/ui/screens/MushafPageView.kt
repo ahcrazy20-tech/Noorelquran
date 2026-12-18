@@ -123,7 +123,7 @@ private fun paperGrain(dark: Boolean): ImageBitmap {
     val base = if (dark) 0xFFFFFF else 0x5A3D1E
     // Fine grain.
     repeat(2600) {
-        val a = 6 + rnd.nextInt(if (dark) 10 else 18)
+        val a = 3 + rnd.nextInt(if (dark) 5 else 8)
         paint.color = (a shl 24) or base
         canvas.drawCircle(rnd.nextFloat() * size, rnd.nextFloat() * size, 0.35f + rnd.nextFloat() * 0.6f, paint)
     }
@@ -131,7 +131,7 @@ private fun paperGrain(dark: Boolean): ImageBitmap {
     paint.strokeWidth = 0.6f
     paint.style = android.graphics.Paint.Style.STROKE
     repeat(70) {
-        val a = 8 + rnd.nextInt(if (dark) 8 else 14)
+        val a = 4 + rnd.nextInt(if (dark) 4 else 6)
         paint.color = (a shl 24) or base
         val x = rnd.nextFloat() * size
         val y = rnd.nextFloat() * size
@@ -148,8 +148,8 @@ private fun DrawScope.drawPaper(grain: ImageBitmap, paper: Color) {
     val dark = paper.luminance() < 0.35f
     drawRect(
         Brush.radialGradient(
-            0.55f to Color.Transparent,
-            1f to (if (dark) Color.Black.copy(alpha = 0.28f) else Color(0xFF8A5A22).copy(alpha = 0.16f)),
+            0.7f to Color.Transparent,
+            1f to (if (dark) Color.Black.copy(alpha = 0.12f) else Color(0xFF8A5A22).copy(alpha = 0.06f)),
             center = center,
             radius = size.maxDimension * 0.72f
         )
@@ -158,10 +158,10 @@ private fun DrawScope.drawPaper(grain: ImageBitmap, paper: Color) {
 
 /** The page curves into the binding: a soft shadow along the spine side. */
 private fun DrawScope.drawGutter(rightHand: Boolean) {
-    val w = size.width * 0.075f
+    val w = size.width * 0.05f
     val shade = Brush.horizontalGradient(
-        0f to Color.Black.copy(alpha = 0.20f),
-        0.35f to Color.Black.copy(alpha = 0.07f),
+        0f to Color.Black.copy(alpha = 0.10f),
+        0.35f to Color.Black.copy(alpha = 0.03f),
         1f to Color.Transparent,
         startX = if (rightHand) 0f else size.width,
         endX = if (rightHand) w else size.width - w
@@ -332,12 +332,12 @@ internal fun MushafPageFrame(
                 drawContent()
                 drawGutter(rightHand)
             }
-            .padding(5.dp)
+            .padding(3.dp)
             .drawBehind { drawIlluminatedFrame(palette.mushafBorder, colors.marker) }
-            .padding(5.dp)
+            .padding(4.dp)
             .testTag("mushaf_page_$pageNumber")
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp)) {
             // Running head: surah on the right, juz and hizb on the left.
             Row(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onToggleChrome).padding(horizontal = 4.dp),
@@ -355,8 +355,9 @@ internal fun MushafPageFrame(
             }
             HorizontalRule(palette)
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                // In landscape the page would be squeezed to fit the height; scroll it at full width instead.
-                val landscape = maxWidth > maxHeight * 1.05f
+                // Only a phone held sideways scrolls the page; in portrait the whole page always fits.
+                val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE && maxWidth > maxHeight
                 val page: @Composable (Modifier) -> Unit = { mod ->
                     MushafPage(
                         ayahs = ayahs,
