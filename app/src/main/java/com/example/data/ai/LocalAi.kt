@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.StatFs
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
-import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
@@ -339,26 +338,36 @@ class LocalAi private constructor(context: Context) {
         val eng = engine()
         return try {
             generationLock.withLock {
-                withContext(Dispatchers.IO) {
-                    eng.createConversation(
-                        ConversationConfig(
-                            systemInstruction = Contents.of(system),
-                            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature)
-                        )
-                    ).use { conversation ->
-                        val sb = StringBuilder()
-                        conversation.sendMessageAsync(prompt).collect { msg ->
-                            sb.append(msg.toString()) // each message is a new chunk
-                            onText(cleanOutput(sb.toString()))
-                        }
-                        cleanOutput(sb.toString())
-                    }
-                }
+                val first = runOnce(eng, buildPrompt(system, prompt), temperature, onText)
+                // Small on-device models sometimes miss a long Arabic prompt and answer with a stock
+                // English "I'm not sure what you're asking". Ask again with only the question.
+                if (wantsArabic(prompt) && looksLikeStockEnglish(first)) {
+                    Log.w(TAG, "local model gave a stock English reply, retrying with a short prompt")
+                    onText("")
+                    val retry = runOnce(eng, shortPrompt(system, prompt), temperature, onText)
+                    if (retry.isNotBlank() && !looksLikeStockEnglish(retry)) retry else first
+                } else first
             }
         } finally {
             scheduleIdleUnload()
         }
     }
+
+    private suspend fun runOnce(eng: Engine, text: String, temperature: Double, onText: (String) -> Unit): String =
+        withContext(Dispatchers.IO) {
+            // The instructions travel inside the user turn: not every bundled chat template renders
+            // a system turn, and a dropped system turn left the model with no idea what was asked.
+            eng.createConversation(
+                ConversationConfig(samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature))
+            ).use { conversation ->
+                val sb = StringBuilder()
+                conversation.sendMessageAsync(text).collect { msg ->
+                    sb.append(msg.toString()) // each message is a new chunk
+                    onText(cleanOutput(sb.toString()))
+                }
+                cleanOutput(sb.toString())
+            }
+        }
 
     suspend fun generateJson(system: String, prompt: String): JSONObject {
         val text = generate(system + "\nأجب بكائن JSON صالح فقط بدون أي شرح قبله أو بعده.", prompt, temperature = 0.2)
@@ -366,6 +375,38 @@ class LocalAi private constructor(context: Context) {
     }
 
     private val generationLock = Mutex()
+
+    /** One user turn: instructions first, then the request, kept inside the model's small context. */
+    private fun buildPrompt(system: String, prompt: String): String {
+        val sys = system.trim()
+        // Keep the last lines too: callers append format rules (e.g. "JSON only") at the end.
+        val head = if (sys.length <= MAX_SYSTEM_CHARS) sys else sys.take(MAX_SYSTEM_CHARS - 400) + "\n" + sys.takeLast(400)
+        var body = prompt.trim()
+        if (body.length > MAX_PROMPT_CHARS) {
+            // Keep the start (context header) and the end (the actual question).
+            body = body.take(MAX_PROMPT_CHARS / 3) + "\n…\n" + body.takeLast(MAX_PROMPT_CHARS * 2 / 3)
+        }
+        val lang = if (wantsArabic(prompt)) "\n- أجب باللغة العربية دائماً." else ""
+        return "التعليمات:\n$head$lang\n\n$body"
+    }
+
+    private fun shortPrompt(system: String, prompt: String): String {
+        val question = prompt.substringAfterLast("سؤالي:", prompt.substringAfterLast("سؤال المستخدم:", prompt)).trim().takeLast(800)
+        val json = if (system.contains("JSON")) " وأرجع كائن JSON صالحاً فقط" else ""
+        return "أنت معلم قرآني. أجب بالعربية الفصحى باختصار ووضوح$json عن الطلب التالي:\n$question"
+    }
+
+    private fun wantsArabic(s: String): Boolean = s.any { it in '\u0600'..'\u06FF' }
+
+    private fun looksLikeStockEnglish(s: String): Boolean {
+        val t = s.trim()
+        if (t.isEmpty()) return false
+        if (t.trimStart().startsWith("{")) return false
+        val letters = t.filter { it.isLetter() }
+        if (letters.isEmpty()) return false
+        val arabic = letters.count { it in '\u0600'..'\u06FF' }
+        return arabic * 5 < letters.length
+    }
 
     private fun cleanOutput(s: String): String =
         s.replace(Regex("<think>[\\s\\S]*?</think>"), "").replace("<|im_end|>", "").replace("<end_of_turn>", "").trimStart()
@@ -380,6 +421,9 @@ class LocalAi private constructor(context: Context) {
         private const val KEY_BLOCKED = "blocked_after_crash"
         private const val MIN_RAM_TO_LOAD = 3_500_000_000L
         private const val IDLE_UNLOAD_MS = 4 * 60_000L
+        private const val MAX_SYSTEM_CHARS = 1_200
+        // Arabic costs ~1 token per 2–3 characters; the model's whole context is 4096 tokens.
+        private const val MAX_PROMPT_CHARS = 3_000
 
         private val http by lazy {
             OkHttpClient.Builder()
