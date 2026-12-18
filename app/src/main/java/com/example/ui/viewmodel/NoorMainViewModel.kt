@@ -80,7 +80,8 @@ data class PrayerDay(
 /** Self-reported sessions ("I finished reading the ayah") have no measured accuracy. */
 const val SELF_REPORTED_ACCURACY = -1L
 
-private const val READ_DWELL_MS = 12_000L
+/** One uninterrupted stay on a page counts at most this long (the phone left open on a page). */
+private const val MAX_SEGMENT_MS = 4 * 60_000L
 
 class NoorMainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -233,21 +234,35 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             player.errors.collect { err -> if (err != null) { _statusBannerMessage.value = err; player.consumeError() } }
         }
         // Listening khatmah: a page counts once the reciter reaches its last ayah.
+        // Listening khatmah, precisely: an ayah counts as heard when the recitation moves on from it to the
+        // next one (or the queue ends on it); jumps over ayat don't count them. A page counts once
+        // (almost) all of its ayat were really heard, even across several sessions.
         viewModelScope.launch {
+            var prev: QuranVerse? = null
             player.nowPlaying.collect { np ->
-                np ?: return@collect
-                val v = store.verse(np.surah, np.ayah) ?: return@collect
-                if (store.page(v.page).lastOrNull()?.let { it.surah == v.surah && it.ayah == v.ayah } == true) {
-                    khatmahStore.record(com.example.data.khatmah.KhatmahKind.LISTENING, v.page)
-                    // Reading along with the sheikh counts for the khatmah the session belongs to.
-                    _khatmahSession.value?.takeIf { v.page in it.fromPage..it.toPage }?.let { khatmahStore.record(it.kind, v.page) }
+                val v = np?.let { store.verse(it.surah, it.ayah) }
+                val p = prev
+                if (p != null && v != null && (v.globalNumber == p.globalNumber + 1)) onAyahHeard(p)
+                if (v != null) {
+                    khatmahStore.setResume(com.example.data.khatmah.KhatmahKind.LISTENING, v.surah, v.ayah)
+                    _khatmahSession.value?.let { sess -> if (v.page in sess.fromPage..sess.toPage) khatmahStore.setResume(sess.kind, v.surah, v.ayah) }
                 }
+                prev = v ?: prev
             }
         }
         viewModelScope.launch {
             player.finished.collect {
+                // The last ayah of the queue was recited to its end.
+                player.lastFinishedAyah()?.let { (s, a) -> store.verse(s, a)?.let { onAyahHeard(it) } }
                 val sess = _khatmahSession.value ?: return@collect
                 _khatmahSession.value = sess.copy(finished = true)
+            }
+        }
+        // Reading khatmah: a page counts once enough time was spent on it (see noteReadingPage).
+        viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                checkReadingDwell()
             }
         }
         // One-time move of the old khatmah plans into the new smart khatmah system.
@@ -392,6 +407,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         val first = store.page(page).firstOrNull() ?: return
         readingStats.recordPage(page)
         noteReadingPage(page)
+        khatmahStore.setResume(com.example.data.khatmah.KhatmahKind.READING, first.surah, first.ayah)
         prefs.update { it.copy(lastPage = page, lastSurah = first.surah, lastAyah = first.ayah) }
         if (first.surah != _selectedSurah.value.number) {
             _selectedSurah.value = surahMeta(first.surah)
@@ -403,6 +419,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         val v = store.verse(surah, ayah) ?: return
         readingStats.recordPage(v.page)
         noteReadingPage(v.page)
+        khatmahStore.setResume(com.example.data.khatmah.KhatmahKind.READING, surah, ayah)
         if (prefs.current.lastSurah == surah && prefs.current.lastAyah == ayah) return
         prefs.update { it.copy(lastSurah = surah, lastAyah = ayah, lastPage = v.page) }
     }
@@ -424,8 +441,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         _statusBannerMessage.value = "تم اختيار القارئ الشيخ ${reciter.nameArabic}"
     }
 
-    private fun audioFor(verses: List<QuranVerse>): List<AyahAudio> {
-        val reciter = selectedReciter.value
+    private fun audioFor(verses: List<QuranVerse>, reciterOverride: ReciterInfo? = null): List<AyahAudio> {
+        val reciter = reciterOverride ?: selectedReciter.value
         return verses.map { v ->
             AyahAudio(
                 surah = v.surah,
@@ -453,6 +470,17 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             speed = s.playbackSpeed,
             shadowing = _shadowingMode.value
         )
+    }
+
+    /** Plays a whole surah by a given app reciter (playlists), without changing the chosen reciter. */
+    fun playSurahWith(reciterId: String, surah: Int) {
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val verses = store.surah(surah)
+            if (verses.isEmpty()) return@launch
+            val s = prefs.current
+            player.play(audioFor(verses, reciterById(reciterId)), 0, 1, s.playbackSpeed, false)
+        }
     }
 
     /** Plays from [ayah] of [surah] to the end of that surah (used by the mushaf page "play from here"). */
@@ -1243,11 +1271,14 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             val to = (from + count - 1).coerceAtMost(604)
             val verses = (from..to).flatMap { store.page(it) }
             if (verses.isEmpty()) return@launch
+            // Continue from the exact ayah where the last session stopped (on the same page).
+            val resume = resumeVerse(k)
+            val startIndex = resume?.let { r -> verses.indexOfFirst { it.globalNumber == r.globalNumber } }?.coerceAtLeast(0) ?: 0
             setMushafDisplayMode(com.example.data.prefs.MushafDisplayMode.PAGE_BY_PAGE)
             openPage(from)
             _khatmahSession.value = KhatmahSession(k.id, k.title, k.kind, from, to)
             val s = prefs.current
-            player.play(audioFor(verses), 0, 1, s.playbackSpeed, false)
+            player.play(audioFor(verses), startIndex, 1, s.playbackSpeed, false)
             _statusBannerMessage.value = "ورد «${k.title}»: ${count} ${if (count == 1) "صفحة" else "صفحات"} مع الشيخ ${selectedReciter.value.nameArabic} — من صفحة ${from} لـ ${to}"
         }
     }
@@ -1266,21 +1297,111 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         startKhatmahSession(k, pages)
     }
 
+    private val tracker by lazy { com.example.data.khatmah.KhatmahTracker.get(app) }
     private var readingPage = 0
     private var readingPageSince = 0L
 
-    /** A page counts toward the reading khatmah after the reader stays on it for a few seconds. */
+    /**
+     * Reading khatmah: time on each page is added up (also across visits), and the page counts once
+     * it reaches a reading time that depends on how much text the page holds — a quick flip through
+     * the mushaf doesn't count as reading.
+     */
     private fun noteReadingPage(page: Int) {
         val now = System.currentTimeMillis()
-        if (page == readingPage) {
-            if (now - readingPageSince >= READ_DWELL_MS) khatmahStore.record(com.example.data.khatmah.KhatmahKind.READING, page)
-            return
-        }
-        if (readingPage > 0 && now - readingPageSince >= READ_DWELL_MS) {
-            khatmahStore.record(com.example.data.khatmah.KhatmahKind.READING, readingPage)
-        }
+        if (page == readingPage) { checkReadingDwell(now); return }
+        closeReadingSegment(now)
         readingPage = page
         readingPageSince = now
+    }
+
+    private fun closeReadingSegment(now: Long = System.currentTimeMillis()) {
+        val page = readingPage
+        if (page <= 0 || readingPageSince == 0L) return
+        val spent = (now - readingPageSince).coerceIn(0L, MAX_SEGMENT_MS)
+        readingPageSince = now
+        val total = tracker.addDwell(page, spent)
+        if (total >= tracker.readingThresholdMs(store.page(page))) {
+            khatmahStore.record(com.example.data.khatmah.KhatmahKind.READING, page)
+        }
+    }
+
+    private fun checkReadingDwell(now: Long = System.currentTimeMillis()) {
+        if (readingPage <= 0 || readingPageSince == 0L || !appInForeground) return
+        if (!mushafVisibleForReading) return
+        closeReadingSegment(now)
+    }
+
+    /** True while the mushaf screen is on screen (reading time only counts then). */
+    @Volatile var mushafVisibleForReading: Boolean = false
+    @Volatile private var appInForeground: Boolean = true
+
+    /** The app went to the background: count the time on the current page, then stop the clock. */
+    fun onAppBackground() {
+        closeReadingSegment()
+        appInForeground = false
+        readingPageSince = 0L
+    }
+
+    fun onAppForeground() {
+        appInForeground = true
+        if (readingPage > 0) readingPageSince = System.currentTimeMillis()
+    }
+
+    fun onMushafVisible(visible: Boolean) {
+        if (!visible) closeReadingSegment()
+        mushafVisibleForReading = visible
+        readingPageSince = if (visible && readingPage > 0) System.currentTimeMillis() else 0L
+    }
+
+    private fun onAyahHeard(v: QuranVerse) {
+        val pageVerses = store.page(v.page)
+        if (tracker.markHeard(v, pageVerses)) {
+            khatmahStore.record(com.example.data.khatmah.KhatmahKind.LISTENING, v.page)
+            // Reading along with the sheikh counts for the khatmah the session belongs to.
+            _khatmahSession.value?.takeIf { v.page in it.fromPage..it.toPage }?.let { khatmahStore.record(it.kind, v.page) }
+        }
+    }
+
+    // ---- Precise khatmah tools: exact resume, manual page correction, undo ----
+
+    /** Opens (reading) or plays (listening) the khatmah from the exact ayah where it stopped. */
+    fun resumeKhatmah(k: com.example.data.khatmah.Khatmah) {
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val resume = resumeVerse(k) ?: return@launch
+            if (k.kind == com.example.data.khatmah.KhatmahKind.LISTENING) {
+                startKhatmahSession(k)
+            } else {
+                setMushafDisplayMode(com.example.data.prefs.MushafDisplayMode.PAGE_BY_PAGE)
+                openAyah(resume.surah, resume.ayah)
+                openPage(resume.page)
+                _statusBannerMessage.value = "«${k.title}»: كمّل من سورة ${surahMeta(resume.surah).nameArabic} آية ${resume.ayah} (صفحة ${resume.page})"
+            }
+        }
+    }
+
+    /** Where to continue: the remembered ayah if it is on the next unread page, else that page's first ayah. */
+    fun resumeVerse(k: com.example.data.khatmah.Khatmah): QuranVerse? {
+        val next = k.nextPage.coerceIn(1, 604)
+        val remembered = if (k.resumeSurah > 0) store.verse(k.resumeSurah, k.resumeAyah) else null
+        return remembered?.takeIf { it.page == next && !k.hasPage(it.page) } ?: store.page(next).firstOrNull()
+    }
+
+    fun setKhatmahPages(id: String, from: Int, to: Int, done: Boolean) {
+        khatmahStore.setPages(id, from, to, done)
+        _statusBannerMessage.value = if (done) "تم تعليم الصفحات ${from}–${to} كمقروءة" else "تم إلغاء الصفحات ${from}–${to}"
+    }
+
+    fun undoKhatmahCorrection() {
+        _statusBannerMessage.value = if (khatmahStore.undoLastCorrection()) "تم التراجع عن آخر تعديل" else "مفيش تعديل أتراجع عنه"
+    }
+
+    fun canUndoKhatmah(): Boolean = khatmahStore.canUndo
+
+    /** Pages of the current khatmah page (0..1) that the reader already spent time on today, for the strip. */
+    fun readingProgressOf(page: Int): Float {
+        val need = tracker.readingThresholdMs(store.page(page)).coerceAtLeast(1)
+        return (tracker.dwellOf(page).toFloat() / need).coerceIn(0f, 1f)
     }
 
     // =====================================================================

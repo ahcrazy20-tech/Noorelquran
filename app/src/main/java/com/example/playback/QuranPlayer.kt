@@ -43,6 +43,9 @@ data class AyahAudio(
 
 data class NowPlaying(val surah: Int, val ayah: Int)
 
+/** Something that is not a Quran recitation queue: a radio, a live channel, audio tafsir, another riwayah… */
+data class StreamInfo(val title: String, val subtitle: String, val url: String, val live: Boolean, val artworkUrl: String? = null)
+
 /** The word being recited right now (1-based within its ayah); only known in continuous mode. */
 data class NowWord(val surah: Int, val ayah: Int, val word: Int)
 
@@ -147,6 +150,12 @@ class QuranPlayer private constructor(private val appContext: Context) {
     private fun tick() {
         val c = controller ?: return
         if (c.mediaItemCount == 0) { _clock.value = null; return }
+        if (_stream.value != null) {
+            val live = _stream.value?.live == true
+            val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 && !live } ?: 0L
+            _clock.value = PlayClock(0, c.currentPosition.coerceAtLeast(0), dur, false)
+            return
+        }
         val idx = c.currentMediaItemIndex
         val pos = c.currentPosition.coerceAtLeast(0)
         val clip = if (_isContinuous.value) clips.getOrNull(idx) else null
@@ -165,6 +174,42 @@ class QuranPlayer private constructor(private val appContext: Context) {
         }
     }
 
+    private var lastEnded: NowPlaying? = null
+    /** The ayah a queue ended on (recited to its end), right after [finished] emits. */
+    fun lastFinishedAyah(): Pair<Int, Int>? = lastEnded?.let { it.surah to it.ayah }
+
+    private val _stream = MutableStateFlow<StreamInfo?>(null)
+    /** The radio / stream playing now, or null while a recitation (or nothing) plays. */
+    val stream: StateFlow<StreamInfo?> = _stream.asStateFlow()
+
+    /** Plays a radio, a live channel or any audio file through the same background service. */
+    fun playStream(info: StreamInfo) {
+        prepareJob?.cancel()
+        lastRequest = null
+        clips = emptyList()
+        _isContinuous.value = false
+        _errors.value = null
+        _awaitingRepeat.value = false
+        _nowPlaying.value = null
+        _nowWord.value = null
+        _clock.value = null
+        PlaybackBridge.pauseAtEndOfEachAyah = false
+        _stream.value = info
+        withController { c ->
+            val meta = MediaMetadata.Builder().setTitle(info.title).setArtist(info.subtitle)
+                .apply { info.artworkUrl?.let { setArtworkUri(Uri.parse(it)) } }
+                .build()
+            val builder = MediaItem.Builder().setMediaId("stream:" + info.url).setUri(info.url).setMediaMetadata(meta)
+            if (info.url.substringBefore('?').endsWith(".m3u8")) builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            c.setMediaItem(builder.build())
+            c.repeatMode = Player.REPEAT_MODE_OFF
+            c.setPlaybackSpeed(1f)
+            c.prepare()
+            c.play()
+            startTicker()
+        }
+    }
+
     private val _errors = MutableStateFlow<String?>(null)
     val errors: StateFlow<String?> = _errors.asStateFlow()
 
@@ -175,6 +220,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (_stream.value != null) return
             if (_isContinuous.value) tick() else _nowPlaying.value = mediaItem?.let { parseId(it.mediaId) }
         }
 
@@ -186,6 +232,8 @@ class QuranPlayer private constructor(private val appContext: Context) {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
+                _stream.value = null
+                lastEnded = _nowPlaying.value
                 _nowPlaying.value = null
                 _nowWord.value = null
                 _clock.value = null
@@ -195,6 +243,11 @@ class QuranPlayer private constructor(private val appContext: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (_stream.value != null) {
+                _errors.value = if (_stream.value?.live == true) "تعذر تشغيل البث — تأكد من الاتصال بالإنترنت أو جرّب إذاعة أخرى" else "تعذر تشغيل الملف — تأكد من الاتصال بالإنترنت"
+                _stream.value = null
+                return
+            }
             // The continuous recording couldn't be streamed: carry on with the per-ayah files.
             val retry = lastRequest
             if (_isContinuous.value && retry != null) {
@@ -251,6 +304,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
         loops: Int = 1
     ) {
         if (items.isEmpty()) return
+        _stream.value = null
         _errors.value = null
         _awaitingRepeat.value = false
         PlaybackBridge.pauseAtEndOfEachAyah = shadowing
@@ -473,6 +527,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
     }
 
     fun stop() {
+        _stream.value = null
         prepareJob?.cancel()
         lastRequest = null
         _awaitingRepeat.value = false

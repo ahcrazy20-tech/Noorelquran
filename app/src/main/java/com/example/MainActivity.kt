@@ -73,7 +73,10 @@ import com.example.ui.viewmodel.NoorMainViewModel
 import com.example.ui.viewmodel.QuranAiCompanionViewModel
 import com.example.util.configureAppCheck
 
-private val OVERLAYS = setOf("settings", "stats", "journey", "camera", "khatmat", "ask", "topics")
+private val OVERLAYS = setOf(
+    "settings", "stats", "journey", "camera", "khatmat", "ask", "topics",
+    "audio", "tadabbur", "journal", "books", "riwayat", "backup"
+)
 
 private val OVERLAY_TITLES = mapOf(
     "settings" to "الإعدادات",
@@ -82,17 +85,29 @@ private val OVERLAY_TITLES = mapOf(
     "camera" to "المصحف بالكاميرا",
     "khatmat" to "ختماتي",
     "ask" to "اسأل المصحف",
-    "topics" to "خريطة الموضوعات"
+    "topics" to "خريطة الموضوعات",
+    "audio" to "الإذاعات والمكتبة الصوتية",
+    "tadabbur" to "دقيقة تدبّر",
+    "journal" to "دفتر التدبّر",
+    "books" to "مكتبة التفاسير",
+    "riwayat" to "القراءات والروايات",
+    "backup" to "النسخ الاحتياطي"
 )
 
 private val MORE_MENU = listOf(
     "khatmat" to "ختماتي الذكية",
+    "audio" to "📻 الإذاعات والبث المباشر",
+    "tadabbur" to "💡 دقيقة تدبّر",
+    "journal" to "📓 دفتر التدبّر",
+    "books" to "📚 مكتبة التفاسير والإعراب",
+    "riwayat" to "📜 القراءات والروايات",
     "journey" to "رحلة مع السورة",
     "camera" to "المصحف بالكاميرا",
     "ask" to "اسأل المصحف",
     "topics" to "خريطة موضوعات القرآن",
     "briefing" to "النشرة الصباحية الصوتية",
-    "khushu" to "وضع الخشوع"
+    "khushu" to "وضع الخشوع",
+    "backup" to "💾 النسخ الاحتياطي"
 )
 
 enum class NoorDestination(val label: String, val title: String, val icon: ImageVector, val tag: String) {
@@ -133,6 +148,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        androidx.lifecycle.ViewModelProvider(this)[NoorMainViewModel::class.java].onAppBackground()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        androidx.lifecycle.ViewModelProvider(this)[NoorMainViewModel::class.java].onAppForeground()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -177,6 +202,8 @@ fun NoorRootApp(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRequ
 @Composable
 fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRequest()) {
     val aiViewModel: QuranAiCompanionViewModel = viewModel()
+    val library: com.example.ui.library.LibraryViewModel = viewModel()
+    LaunchedEffect(library) { library.playAppSurah = { r, s -> viewModel.playSurahWith(r, s) } }
     val context = LocalContext.current
     val palette = LocalNoorPalette.current
 
@@ -235,6 +262,13 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         snackbarHostState.showSnackbar(message)
         viewModel.clearBannerMessage()
     }
+    val libraryMessage by library.message.collectAsState()
+    LaunchedEffect(libraryMessage) {
+        val message = libraryMessage ?: return@LaunchedEffect
+        library.consumeMessage()
+        snackbarHostState.showSnackbar(message)
+    }
+    val stream by library.stream.collectAsState()
 
     // Android 13+: ask once for notification permission so adhan / adhkar alerts can be shown.
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -362,7 +396,21 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             Column {
                 val playing = nowPlaying
                 val surahName = playing?.let { p -> QuranStaticCatalog.allSurahs.firstOrNull { it.number == p.surah }?.nameArabic }
-                MiniPlayerBar(
+                val streaming = stream
+                if (streaming != null && playing == null) {
+                    MiniPlayerBar(
+                        visible = true,
+                        title = streaming.title,
+                        subtitle = if (streaming.live) "🔴 ${streaming.subtitle}" else streaming.subtitle,
+                        isPlaying = isPlaying,
+                        awaitingRepeat = false,
+                        onPlayPause = library::togglePause,
+                        onNextAfterRepeat = {},
+                        onStop = library::stop,
+                        progress = if (streaming.live) null else playClock?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs },
+                        onOpen = { overlay = "audio" }
+                    )
+                } else MiniPlayerBar(
                     visible = playing != null,
                     title = if (playing != null) "سورة ${surahName ?: ""} • الآية ${arabicNumber(playing.ayah)}" else "",
                     subtitle = reciter.nameArabic,
@@ -417,6 +465,15 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 "khatmat" -> com.example.ui.screens.KhatmatScreen(viewModel, onOpenMushaf = { go(NoorDestination.MUSHAF.name) })
                 "ask" -> com.example.ui.screens.AskMushafScreen(viewModel, onOpenMushaf = { go(NoorDestination.MUSHAF.name) })
                 "topics" -> com.example.ui.screens.TopicMapScreen(viewModel, onOpenMushaf = { go(NoorDestination.MUSHAF.name) })
+                "audio" -> com.example.ui.library.AudioLibraryScreen(library)
+                "tadabbur" -> com.example.ui.library.TadabburScreen(library, onOpenAyah = { s, a -> viewModel.openAyah(s, a); go(NoorDestination.MUSHAF.name) })
+                "journal" -> {
+                    val khatmat by viewModel.khatmat.collectAsState()
+                    com.example.ui.library.JournalScreen(library, khatmat, onOpenAyah = { s, a -> viewModel.openAyah(s, a); go(NoorDestination.MUSHAF.name) })
+                }
+                "books" -> com.example.ui.library.BooksLibraryScreen(library)
+                "riwayat" -> com.example.ui.library.RiwayatScreen(library)
+                "backup" -> com.example.ui.library.BackupScreen(library)
                 NoorDestination.MUSHAF.name -> MushafScreen(
                     viewModel = viewModel,
                     onAskAi = { surahName, ayahNumber, text ->

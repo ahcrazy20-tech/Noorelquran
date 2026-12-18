@@ -41,6 +41,9 @@ data class AlertSettings(
     val briefingEnabled: Boolean = true,
     val briefingHour: Int = 7,
     val briefingMinute: Int = 0,
+    /** Daily "minute of tadabbur" reminder (ayah of the day + a short clip). */
+    val tadabburEnabled: Boolean = true,
+    val tadabburHour: Int = 21,
     /** Show the adhan screen over the lock screen while the adhan plays. */
     val adhanFullScreen: Boolean = true,
     /** Start the adhan softly and raise it over a few seconds. */
@@ -92,6 +95,8 @@ class AlertSettingsStore private constructor(context: Context) {
             putBoolean("briefing", next.briefingEnabled)
             putInt("briefing_h", next.briefingHour)
             putInt("briefing_m", next.briefingMinute)
+            putBoolean("tadabbur", next.tadabburEnabled)
+            putInt("tadabbur_h", next.tadabburHour)
             putBoolean("adhan_fullscreen", next.adhanFullScreen)
             putBoolean("adhan_fade", next.adhanFadeIn)
             putInt("adhan_volume", next.adhanVolume)
@@ -124,6 +129,8 @@ class AlertSettingsStore private constructor(context: Context) {
             briefingEnabled = prefs.getBoolean("briefing", d.briefingEnabled),
             briefingHour = prefs.getInt("briefing_h", d.briefingHour),
             briefingMinute = prefs.getInt("briefing_m", d.briefingMinute),
+            tadabburEnabled = prefs.getBoolean("tadabbur", d.tadabburEnabled),
+            tadabburHour = prefs.getInt("tadabbur_h", d.tadabburHour),
             adhanFullScreen = prefs.getBoolean("adhan_fullscreen", d.adhanFullScreen),
             adhanFadeIn = prefs.getBoolean("adhan_fade", d.adhanFadeIn),
             adhanVolume = prefs.getInt("adhan_volume", d.adhanVolume),

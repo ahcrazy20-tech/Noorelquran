@@ -82,6 +82,13 @@ class NoorSmokeTest {
             compose.onNodeWithTag("menu_$key").performClick()
             compose.waitForIdle()
         }
+        // v3.0 library pages (offline-safe ones).
+        listOf("journal", "books", "riwayat", "backup").forEach { key ->
+            compose.onNodeWithTag("open_more").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
         compose.onNodeWithTag("nav_mushaf").performClick()
         compose.waitForIdle()
         // The printed-page mushaf and its index open.

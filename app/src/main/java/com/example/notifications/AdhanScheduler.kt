@@ -147,6 +147,16 @@ object AdhanScheduler {
                         "اضغط لتسمع آية اليوم وذكر الصباح وورد ختمتك بالصوت")
                 }
             }
+            if (alerts.tadabburEnabled) {
+                val at = Calendar.getInstance(tz).apply {
+                    timeInMillis = cal.timeInMillis
+                    set(Calendar.HOUR_OF_DAY, alerts.tadabburHour.coerceIn(0, 23)); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
+                }.timeInMillis
+                if (at > now) {
+                    out += PlannedAlert(218 + dayOffset, at, KIND_ADHKAR, NoorAlert.TADABBUR, "دقيقة تدبّر 💡",
+                        "آية اليوم ووقفة قصيرة معاها — دقيقة واحدة تفرق في يومك")
+                }
+            }
             if (settings.dailyWirdReminder) {
                 val wird = times.epochMillis(Prayer.ISHA) + 45 * 60_000L
                 if (wird > now) {

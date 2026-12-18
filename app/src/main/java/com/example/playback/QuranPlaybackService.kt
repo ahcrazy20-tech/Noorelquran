@@ -135,5 +135,6 @@ object AudioCache {
                     .setConnectTimeoutMs(12_000)
                     .setReadTimeoutMs(15_000)
             )
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            // Live radios have no length: stream them straight, without filling the cache.
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR or CacheDataSource.FLAG_IGNORE_CACHE_FOR_UNSET_LENGTH_REQUESTS)
 }
