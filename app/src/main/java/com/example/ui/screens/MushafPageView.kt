@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +52,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
@@ -95,6 +109,149 @@ internal fun mushafColorsFor(palette: NoorPalette): MushafColors {
     )
 }
 
+// =====================================================================
+// The printed page: paper, sheets, binding shadow and the illuminated frame.
+// =====================================================================
+
+/** A small tile of paper fibres and specks, repeated over the page like real mushaf paper. */
+private fun paperGrain(dark: Boolean): ImageBitmap {
+    val size = 192
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val rnd = java.util.Random(604)
+    val canvas = android.graphics.Canvas(bmp)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val base = if (dark) 0xFFFFFF else 0x5A3D1E
+    // Fine grain.
+    repeat(2600) {
+        val a = 6 + rnd.nextInt(if (dark) 10 else 18)
+        paint.color = (a shl 24) or base
+        canvas.drawCircle(rnd.nextFloat() * size, rnd.nextFloat() * size, 0.35f + rnd.nextFloat() * 0.6f, paint)
+    }
+    // Long soft fibres.
+    paint.strokeWidth = 0.6f
+    paint.style = android.graphics.Paint.Style.STROKE
+    repeat(70) {
+        val a = 8 + rnd.nextInt(if (dark) 8 else 14)
+        paint.color = (a shl 24) or base
+        val x = rnd.nextFloat() * size
+        val y = rnd.nextFloat() * size
+        val len = 4f + rnd.nextFloat() * 14f
+        val ang = rnd.nextFloat() * Math.PI.toFloat()
+        canvas.drawLine(x, y, x + len * kotlin.math.cos(ang), y + len * kotlin.math.sin(ang), paint)
+    }
+    return bmp.asImageBitmap()
+}
+
+private fun DrawScope.drawPaper(grain: ImageBitmap, paper: Color) {
+    drawRect(ShaderBrush(ImageShader(grain, TileMode.Repeated, TileMode.Repeated)))
+    // Warm, slightly aged edges like a well-read copy.
+    val dark = paper.luminance() < 0.35f
+    drawRect(
+        Brush.radialGradient(
+            0.55f to Color.Transparent,
+            1f to (if (dark) Color.Black.copy(alpha = 0.28f) else Color(0xFF8A5A22).copy(alpha = 0.16f)),
+            center = center,
+            radius = size.maxDimension * 0.72f
+        )
+    )
+}
+
+/** The page curves into the binding: a soft shadow along the spine side. */
+private fun DrawScope.drawGutter(rightHand: Boolean) {
+    val w = size.width * 0.075f
+    val shade = Brush.horizontalGradient(
+        0f to Color.Black.copy(alpha = 0.20f),
+        0.35f to Color.Black.copy(alpha = 0.07f),
+        1f to Color.Transparent,
+        startX = if (rightHand) 0f else size.width,
+        endX = if (rightHand) w else size.width - w
+    )
+    drawRect(shade, topLeft = Offset(if (rightHand) 0f else size.width - w, 0f), size = Size(w, size.height))
+    // A faint highlight where the paper bends up again.
+    val glow = Brush.horizontalGradient(
+        0f to Color.Transparent,
+        0.5f to Color.White.copy(alpha = 0.06f),
+        1f to Color.Transparent,
+        startX = if (rightHand) w else size.width - w * 2,
+        endX = if (rightHand) w * 2 else size.width - w
+    )
+    drawRect(glow, topLeft = Offset(if (rightHand) w else size.width - w * 2, 0f), size = Size(w, size.height))
+}
+
+/** The page lifts off the sheets below it. */
+private fun DrawScope.drawPageShadow() {
+    val r = 6.dp.toPx()
+    for (i in 1..4) {
+        val grow = i * 1.2f
+        drawRoundRect(
+            Color.Black.copy(alpha = 0.05f),
+            topLeft = Offset(-grow * 0.3f, grow * 0.6f),
+            size = Size(size.width + grow * 0.6f, size.height + grow * 0.4f),
+            cornerRadius = CornerRadius(r + grow)
+        )
+    }
+}
+
+/**
+ * Edges of the sheets under the open page: on a right-hand page the pages already read are
+ * stacked on the right, on a left-hand page the pages still to read are stacked on the left.
+ * The block grows and shrinks as you move through the mushaf, like a real copy.
+ */
+private fun DrawScope.drawPageStack(page: Int, rightHand: Boolean, edge: Color, paper: Color) {
+    val fraction = if (rightHand) page / 604f else (604 - page) / 604f
+    val sheets = (1 + fraction * 5).toInt().coerceIn(1, 6)
+    val step = 1.4.dp.toPx()
+    val inset = 9.dp.toPx()
+    val top = 7.dp.toPx()
+    for (i in sheets downTo 1) {
+        val dx = i * step
+        val x = if (rightHand) size.width - inset - 4.dp.toPx() + dx else inset + 4.dp.toPx() - dx - 4.dp.toPx()
+        drawRoundRect(
+            if (i % 2 == 0) edge else lerp(paper, edge, 0.5f),
+            topLeft = Offset(x, top + i * 0.7f),
+            size = Size(4.dp.toPx(), size.height - top * 2 - i * 1.4f),
+            cornerRadius = CornerRadius(2.dp.toPx())
+        )
+    }
+}
+
+/** Gilded double frame with corner rosettes, like the illuminated border of the Madinah print. */
+private fun DrawScope.drawIlluminatedFrame(border: Color, marker: Color) {
+    val outer = 2.2.dp.toPx()
+    val gap = 3.2.dp.toPx()
+    val gold = Brush.linearGradient(
+        listOf(lerp(border, Color.White, 0.25f), border, lerp(border, Color.Black, 0.2f), border, lerp(border, Color.White, 0.25f)),
+        start = Offset.Zero,
+        end = Offset(size.width, size.height)
+    )
+    drawRect(gold, style = Stroke(width = outer))
+    drawRect(
+        border.copy(alpha = 0.55f),
+        topLeft = Offset(gap, gap),
+        size = Size(size.width - gap * 2, size.height - gap * 2),
+        style = Stroke(width = 0.8.dp.toPx())
+    )
+    // Small band of beads between the two lines.
+    val bead = 0.9.dp.toPx()
+    val spacing = 9.dp.toPx()
+    var x = gap * 2
+    while (x < size.width - gap * 2) {
+        drawCircle(border.copy(alpha = 0.45f), bead, Offset(x, gap / 2 + outer / 2))
+        drawCircle(border.copy(alpha = 0.45f), bead, Offset(x, size.height - gap / 2 - outer / 2))
+        x += spacing
+    }
+    // Corner rosettes.
+    val rr = 5.dp.toPx()
+    listOf(
+        Offset(gap, gap), Offset(size.width - gap, gap),
+        Offset(gap, size.height - gap), Offset(size.width - gap, size.height - gap)
+    ).forEach { c ->
+        drawCircle(border, rr, c)
+        drawCircle(marker.copy(alpha = 0.9f), rr * 0.55f, c)
+        drawCircle(border, rr * 0.22f, c)
+    }
+}
+
 /** Mushaf-order ayah id (1‥6236), the id the page renderer uses. */
 internal object MushafIds {
     private val offsets: IntArray = IntArray(115).also { arr ->
@@ -102,6 +259,14 @@ internal object MushafIds {
     }
 
     fun of(surah: Int, ayah: Int): Int = if (surah in 1..114) offsets[surah - 1] + ayah else -1
+
+    /** (surah, ayah) of a mushaf id, or null when out of range. */
+    fun ref(id: Int): Pair<Int, Int>? {
+        if (id < 1 || id > offsets[114]) return null
+        var s = 1
+        while (s < 114 && offsets[s] < id) s++
+        return s to (id - offsets[s - 1])
+    }
 }
 
 private val HIZB_QUARTER_LABELS = listOf("", "ربع الحزب", "نصف الحزب", "ثلاثة أرباع الحزب")
@@ -130,6 +295,8 @@ internal fun MushafPageFrame(
     naturalMadd: Boolean,
     playingIds: Set<Int>,
     bookmarkedIds: Set<Int>,
+    /** Highlighter colours by ayah id (wins over the bookmark tint). */
+    colorHighlights: Map<Int, Color> = emptyMap(),
     selectedIds: Set<Int>,
     hiddenIds: Set<Int>,
     hintFirstWord: Boolean,
@@ -144,18 +311,30 @@ internal fun MushafPageFrame(
     // A quarter that starts on this page is announced in the margin, like the printed hizb marks.
     val quarterStart = verses.firstOrNull { it.globalNumber in quarterStarts }
     val hasSajda = verses.any { it.sajda }
-    val highlights = remember(bookmarkedIds, palette) { bookmarkedIds.associateWith { palette.accent } }
+    val highlights = remember(bookmarkedIds, colorHighlights, palette) { bookmarkedIds.associateWith { palette.accent } + colorHighlights }
     val headStyle = MaterialTheme.typography.labelMedium
 
+    // Odd pages are right-hand pages (the binding is on their left), even pages left-hand pages.
+    val rightHand = pageNumber % 2 == 1
+    val grain = remember(colors.paper) { paperGrain(colors.paper.luminance() < 0.35f) }
+    val edgeColor = remember(colors.paper) { lerp(colors.paper, Color.Black, 0.18f) }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = if (immersive) 4.dp else 8.dp, vertical = if (immersive) 4.dp else 6.dp)
-            .clip(RoundedCornerShape(14.dp))
+            // The block of sheets under the page, thicker on the side that holds more pages.
+            .drawBehind { drawPageStack(pageNumber, rightHand, edgeColor, colors.paper) }
+            .padding(horizontal = if (immersive) 5.dp else 9.dp, vertical = if (immersive) 4.dp else 6.dp)
+            .drawBehind { drawPageShadow() }
+            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 6.dp))
             .background(colors.paper)
-            .border(2.dp, palette.mushafBorder, RoundedCornerShape(14.dp))
-            .padding(3.dp)
-            .border(0.8.dp, palette.mushafBorder.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+            .drawBehind { drawPaper(grain, colors.paper) }
+            .drawWithContent {
+                drawContent()
+                drawGutter(rightHand)
+            }
+            .padding(5.dp)
+            .drawBehind { drawIlluminatedFrame(palette.mushafBorder, colors.marker) }
+            .padding(5.dp)
             .testTag("mushaf_page_$pageNumber")
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -290,7 +469,10 @@ internal fun HifzTestBar(
     onRevealAll: () -> Unit,
     onHideAll: () -> Unit,
     onToggleHint: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    reciting: Boolean = false,
+    onToggleRecite: (() -> Unit)? = null,
+    onListenPage: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -328,6 +510,26 @@ internal fun HifzTestBar(
                 Text("أخفِ الكل", color = palette.accent, style = MaterialTheme.typography.labelMedium)
             }
             ModeChipSmall(if (hint) "تلميح ✓" else "تلميح", hint, palette, onToggleHint)
+        }
+        if (onToggleRecite != null || onListenPage != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                if (onToggleRecite != null) {
+                    Button(
+                        onClick = onToggleRecite,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (reciting) palette.error else palette.highlight,
+                            contentColor = palette.background
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                        modifier = Modifier.height(34.dp).testTag("hifz_recite")
+                    ) { Text(if (reciting) "⏹ أوقف التسميع" else "🎙 سمّع بصوتك وتنكشف", style = MaterialTheme.typography.labelLarge) }
+                }
+                if (onListenPage != null) {
+                    OutlinedButton(onClick = onListenPage, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), modifier = Modifier.height(34.dp)) {
+                        Text("🎧 اسمع الصفحة ×٣", color = palette.accent, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
         }
     }
 }
@@ -414,6 +616,7 @@ internal fun MushafIndexSheet(
     palette: NoorPalette,
     currentSurah: Int,
     currentPage: Int,
+    highlights: Map<Int, com.example.data.highlights.HighlightColor> = emptyMap(),
     onDismiss: () -> Unit,
     onOpenVerse: (QuranVerse) -> Unit,
     onOpenPage: (Int) -> Unit
@@ -423,8 +626,8 @@ internal fun MushafIndexSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = palette.surface) {
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             Text("فهرس المصحف", fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = palette.accent)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                listOf("السور", "الأجزاء", "الأحزاب والأرباع", "رقم صفحة").forEachIndexed { i, label ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp).horizontalScroll(rememberScrollState())) {
+                listOf("السور", "الأجزاء", "الأحزاب والأرباع", "رقم صفحة", "تظليلاتي").forEachIndexed { i, label ->
                     ModeChipSmall(label, tab == i, palette) { tab = i }
                 }
             }
@@ -501,6 +704,7 @@ internal fun MushafIndexSheet(
                         }
                     }
                 }
+                4 -> HighlightsIndex(viewModel, highlights, palette, onOpenVerse)
                 else -> {
                     var pageText by remember { mutableStateOf("") }
                     val target = pageText.trim().map { c -> if (c in '٠'..'٩') '0' + (c - '٠') else c }.joinToString("").toIntOrNull()

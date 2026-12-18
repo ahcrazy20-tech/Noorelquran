@@ -132,21 +132,11 @@ object AppUpdater {
         val info = runCatching { check() }.onFailure { Log.w(TAG, "update check failed", it) }.getOrNull() ?: return
         val prefs = context.getSharedPreferences("noor_updates", Context.MODE_PRIVATE)
         if (prefs.getInt("notified", 0) >= info.versionCode) return
-        NoorNotifications.ensureChannels(context)
-        if (!NoorNotifications.canPost(context)) return
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?: Intent().setClassName(context, "com.example.MainActivity")
-        val n = NotificationCompat.Builder(context, NoorNotifications.CHANNEL_UPDATES)
-            .setSmallIcon(R.drawable.ic_stat_noor)
-            .setColor(0xFFD4AF37.toInt())
-            .setContentTitle("تحديث جديد لنور المرتل (${info.versionName})")
-            .setContentText("افتح التطبيق واضغط «تحديث الآن» — بدون حذف أو فقدان بياناتك")
-            .setContentIntent(PendingIntent.getActivity(context, NOTIFICATION_ID, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            .setAutoCancel(true)
-            .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n)
-            prefs.edit().putInt("notified", info.versionCode).apply()
-        }
+        val posted = NoorNotifications.post(
+            context, NOTIFICATION_ID, com.example.notifications.NoorAlert.UPDATES,
+            "تحديث جديد لنور المرتل (${info.versionName})",
+            "افتح التطبيق واضغط «تحديث الآن» — يتثبت فوق النسخة الحالية بدون حذف أو فقدان بياناتك"
+        )
+        if (posted) prefs.edit().putInt("notified", info.versionCode).apply()
     }
 }

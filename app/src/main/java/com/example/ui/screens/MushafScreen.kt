@@ -87,6 +87,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -149,7 +153,11 @@ fun MushafScreen(
     val khushu by viewModel.khushu.collectAsState()
     val handsFree by viewModel.handsFree.collectAsState()
     val autoTurn by viewModel.autoTurnSeconds.collectAsState()
+    val khatmat by viewModel.khatmat.collectAsState()
+    val highlightStore = remember { com.example.data.highlights.AyahHighlightStore.get(context) }
+    val colorHighlights by highlightStore.highlights.collectAsState()
     val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     var showIndex by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -162,6 +170,20 @@ fun MushafScreen(
     var hifzTest by rememberSaveable { mutableStateOf(false) }
     var hifzHint by rememberSaveable { mutableStateOf(true) }
     var revealed by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var showPageTafsir by remember { mutableStateOf(false) }
+    // A jump (search, index, widget) briefly lights the target ayah so the eye finds it on the page.
+    var flashId by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(flashId) {
+        if (flashId != null) {
+            kotlinx.coroutines.delay(2600)
+            flashId = null
+        }
+    }
+    val pageRecitation = remember { PageRecitation(context, scope) }
+    DisposableEffect(Unit) { onDispose { pageRecitation.stop() } }
+    val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> if (!granted) viewModel.showMessage("التسميع بالصوت يحتاج صلاحية الميكروفون") }
 
     val bookmarkedKeys = (bookmarksState as? FirestoreListState.Success)?.items
         ?.map { "${it.surahNumber}:${it.ayahNumber}" }?.toSet() ?: emptySet()
@@ -169,7 +191,8 @@ fun MushafScreen(
         bookmarkedKeys.mapNotNull { k -> k.split(':').let { p -> p.getOrNull(0)?.toIntOrNull()?.let { s -> p.getOrNull(1)?.toIntOrNull()?.let { a -> MushafIds.of(s, a) } } } }.toSet()
     }
     val playingIds = nowPlaying?.let { setOf(MushafIds.of(it.surah, it.ayah)) } ?: emptySet()
-    val selectedIds = selectedAyah?.let { setOf(MushafIds.of(it.surah, it.ayah)) } ?: emptySet()
+    val selectedIds = (selectedAyah?.let { setOf(MushafIds.of(it.surah, it.ayah)) } ?: emptySet()) + listOfNotNull(flashId)
+    val highlightColors = remember(colorHighlights) { colorHighlights.mapValues { Color(it.value.argb) } }
     val mushafColors = remember(palette) { mushafColorsFor(palette) }
 
     // The King Fahd Complex text and line layout (bundled, loaded once per process).
@@ -188,8 +211,12 @@ fun MushafScreen(
         if (settings.keepScreenOn) view.keepScreenOn = true
         onDispose { view.keepScreenOn = before }
     }
-    // A new page starts a fresh memorisation test.
-    LaunchedEffect(pagerState.settledPage) { revealed = emptySet() }
+    // A new page starts a fresh memorisation test (and stops listening to the old page).
+    LaunchedEffect(pagerState.settledPage) {
+        revealed = emptySet()
+        pageRecitation.stop()
+    }
+    LaunchedEffect(hifzTest) { if (!hifzTest) pageRecitation.stop() }
 
     fun openRef(surahNo: Int, ayahNo: Int) {
         val v = viewModel.verse(surahNo, ayahNo) ?: return
@@ -197,6 +224,7 @@ fun MushafScreen(
     }
 
     fun jumpToVerse(v: QuranVerse) {
+        flashId = MushafIds.of(v.surah, v.ayah)
         viewModel.openAyah(v.surah, v.ayah)
         if (isPageMode) scope.launch { pagerState.scrollToPage(v.page - 1) }
     }
@@ -270,6 +298,11 @@ fun MushafScreen(
                         ModeChip("اختبر حفظك", hifzTest, palette) { hifzTest = !hifzTest; revealed = emptySet() }
                     }
                     Spacer(modifier = Modifier.weight(1f))
+                    if (isPageMode) {
+                        IconButton(onClick = { showPageTafsir = true }, modifier = Modifier.size(36.dp).testTag("page_tafsir")) {
+                            Icon(Icons.Default.MenuBook, contentDescription = "تفسير الصفحة", tint = palette.accent)
+                        }
+                    }
                     IconButton(onClick = { immersive = true }, modifier = Modifier.size(36.dp).testTag("immersive_toggle")) {
                         Icon(Icons.Default.Fullscreen, contentDescription = "قراءة بملء الشاشة", tint = palette.accent)
                     }
@@ -287,6 +320,8 @@ fun MushafScreen(
                         Text(if (isPageMode) "الصفحة" else "السورة", style = MaterialTheme.typography.labelLarge)
                     }
                 }
+
+                WirdStrip(khatmat, palette) { viewModel.navigate("khatmat") }
 
                 // ---- Tafsir status ----
                 if (!isPageMode && settings.showTafsirByDefault) {
@@ -333,8 +368,30 @@ fun MushafScreen(
                 onRevealAll = { revealed = revealed + pageIds },
                 onHideAll = { revealed = emptySet() },
                 onToggleHint = { hifzHint = !hifzHint },
-                onClose = { hifzTest = false }
+                onClose = { hifzTest = false },
+                reciting = pageRecitation.active,
+                onToggleRecite = {
+                    if (pageRecitation.active) {
+                        pageRecitation.stop()
+                    } else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                    } else {
+                        val pageNo = pagerState.currentPage + 1
+                        val verses = viewModel.pageVerses(pageNo)
+                        pageRecitation.start(
+                            target = { verses.firstOrNull { it.globalNumber !in revealed } },
+                            onMatched = { v ->
+                                revealed = revealed + v.globalNumber
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            }
+                        )
+                    }
+                },
+                onListenPage = { viewModel.playPageLoop(pagerState.currentPage + 1, 3) }
             )
+            RecitationStrip(pageRecitation, palette)
         }
 
         if (!quranReady || mushafAyahs == null) {
@@ -403,6 +460,7 @@ fun MushafScreen(
                             showTafsir = settings.showTafsirByDefault,
                             isPlaying = id in playingIds,
                             isBookmarked = id in bookmarkedIds,
+                            highlight = highlightColors[id],
                             palette = palette,
                             colors = mushafColors,
                             tajweed = settings.tajweedColors,
@@ -439,7 +497,10 @@ fun MushafScreen(
                 LaunchedEffect(scrollRequest) {
                     val target = scrollRequest ?: return@LaunchedEffect
                     val page = viewModel.pageOf(surah.number, target)
-                    if (page != null) pagerState.scrollToPage(page - 1)
+                    if (page != null) {
+                        pagerState.scrollToPage(page - 1)
+                        flashId = MushafIds.of(surah.number, target)
+                    }
                     viewModel.consumeScrollRequest()
                 }
                 // Follow the reciter across pages.
@@ -448,6 +509,7 @@ fun MushafScreen(
                     val page = viewModel.pageOf(p.surah, p.ayah) ?: return@LaunchedEffect
                     if (page - 1 != pagerState.currentPage) pagerState.animateScrollToPage(page - 1)
                 }
+                val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     HorizontalPager(
                         state = pagerState,
@@ -459,6 +521,11 @@ fun MushafScreen(
                         val pageAyahs = ayahsByPage[pageNo].orEmpty()
                         val verses = remember(pageNo, quranReady) { viewModel.pageVerses(pageNo) }
                         val hidden = if (hifzTest) pageAyahs.map { it.id }.filter { it !in revealed }.toSet() else emptySet()
+                        // Only flips when the sheet being turned changes, not on every frame of the drag.
+                        val onTop by remember(pageIndex) {
+                            androidx.compose.runtime.derivedStateOf { (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction > 0f }
+                        }
+                        Box(Modifier.fillMaxSize().bookPageTurn(pagerState, pageIndex, rtl, onTop)) {
                         MushafPageFrame(
                             pageNumber = pageNo,
                             ayahs = pageAyahs,
@@ -470,6 +537,7 @@ fun MushafScreen(
                             naturalMadd = settings.naturalMadd,
                             playingIds = playingIds,
                             bookmarkedIds = bookmarkedIds,
+                            colorHighlights = highlightColors,
                             selectedIds = selectedIds,
                             hiddenIds = hidden,
                             hintFirstWord = hifzHint,
@@ -481,6 +549,7 @@ fun MushafScreen(
                             onTajweedTap = if (settings.tajweedColors) { hit -> tajweedHit = hit } else null,
                             onToggleChrome = { immersive = !immersive }
                         )
+                        }
                     }
                 }
                 AnimatedVisibility(visible = !immersive) {
@@ -502,6 +571,7 @@ fun MushafScreen(
             palette = palette,
             currentSurah = surah.number,
             currentPage = if (isPageMode) pagerState.currentPage + 1 else settings.lastPage,
+            highlights = colorHighlights,
             onDismiss = { showIndex = false },
             onOpenVerse = { v ->
                 showIndex = false
@@ -523,6 +593,20 @@ fun MushafScreen(
                 showSearch = false
                 jumpToVerse(verse)
             }
+        )
+    }
+
+    if (showPageTafsir) {
+        PageTafsirSheet(
+            viewModel = viewModel,
+            palette = palette,
+            page = pagerState.currentPage + 1,
+            tafsirName = settings.tafsirSource.arabicName,
+            onOpenAyah = { v ->
+                showPageTafsir = false
+                openRef(v.surah, v.ayah)
+            },
+            onDismiss = { showPageTafsir = false }
         )
     }
 
@@ -551,6 +635,8 @@ fun MushafScreen(
             mushafAyah = mushafAyahs?.getOrNull(MushafIds.of(ref.surah, ref.ayah) - 1),
             colors = mushafColors,
             isBookmarked = "${ref.surah}:${ref.ayah}" in bookmarkedKeys,
+            highlight = colorHighlights[MushafIds.of(ref.surah, ref.ayah)],
+            onHighlight = { c -> highlightStore.set(MushafIds.of(ref.surah, ref.ayah), c) },
             onDismiss = { selectedAyah = null },
             onAskAi = { name ->
                 selectedAyah = null
@@ -621,13 +707,21 @@ private fun AyahCard(
     showTafsir: Boolean,
     isPlaying: Boolean,
     isBookmarked: Boolean,
+    highlight: Color? = null,
     palette: NoorPalette,
     colors: MushafColors,
     tajweed: Boolean,
     naturalMadd: Boolean,
     onClick: () -> Unit
 ) {
-    val bg by animateColorAsState(if (isPlaying) palette.highlight.copy(alpha = 0.14f) else palette.card, label = "ayahBg")
+    val bg by animateColorAsState(
+        when {
+            isPlaying -> palette.highlight.copy(alpha = 0.14f)
+            highlight != null -> highlight.copy(alpha = 0.18f).compositeOver(palette.card)
+            else -> palette.card
+        },
+        label = "ayahBg"
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1013,6 +1107,8 @@ private fun AyahActionSheet(
     mushafAyah: MushafAyah?,
     colors: MushafColors,
     isBookmarked: Boolean,
+    highlight: com.example.data.highlights.HighlightColor? = null,
+    onHighlight: (com.example.data.highlights.HighlightColor?) -> Unit = {},
     onDismiss: () -> Unit,
     onAskAi: (surahName: String) -> Unit
 ) {
@@ -1093,6 +1189,7 @@ private fun AyahActionSheet(
                     android.widget.Toast.makeText(context, "تم نسخ الآية", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
+            HighlightPicker(highlight, palette, onHighlight)
             Text("مشاركة كصورة مصممة", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 com.example.share.AyahCardStyle.entries.forEach { style ->
@@ -1322,3 +1419,50 @@ private fun HandsFreePageTurner(enabled: Boolean, onWave: () -> Unit) {
         onDispose { sm?.unregisterListener(listener) }
     }
 }
+
+/**
+ * Turns pages like a held mushaf instead of sliding them: the page being turned lifts and swings
+ * around the binding edge while the next page waits underneath, darkened by its shadow.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.bookPageTurn(state: androidx.compose.foundation.pager.PagerState, pageIndex: Int, rtl: Boolean, onTop: Boolean): Modifier = this
+    .zIndex(if (onTop) 1f else 0f)
+    .graphicsLayer {
+        // 0 = resting; (0,1] = this (earlier) page is being turned away; [-1,0) = this page lies underneath.
+        val o = (state.currentPage - pageIndex) + state.currentPageOffsetFraction
+        val w = size.width
+        // Cancel the pager's slide so the pages stay stacked in place.
+        translationX = if (rtl) -o * w else o * w
+        if (o > 0f) {
+            val t = o.coerceIn(0f, 1f)
+            cameraDistance = 14f * density
+            // The binding of a right-to-left mushaf is on the right edge of the page.
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+            rotationY = (if (rtl) 1f else -1f) * 90f * t
+            // Bend: the free edge drops a little as it lifts.
+            scaleY = 1f - 0.03f * kotlin.math.sin(t * Math.PI.toFloat())
+        } else {
+            rotationY = 0f
+            scaleY = 1f
+        }
+    }
+    .drawWithContent {
+        drawContent()
+        val o = (state.currentPage - pageIndex) + state.currentPageOffsetFraction
+        if (o > 0.001f) {
+            // The turning sheet catches less light as it rises.
+            val t = o.coerceIn(0f, 1f)
+            drawRect(
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.05f + 0.35f * t),
+                    1f to Color.Black.copy(alpha = 0.02f + 0.12f * t),
+                    startX = if (rtl) 0f else size.width,
+                    endX = if (rtl) size.width else 0f
+                )
+            )
+        } else if (o < -0.001f) {
+            // The page underneath is in the shadow of the one being turned.
+            val t = (-o).coerceIn(0f, 1f)
+            drawRect(Color.Black.copy(alpha = 0.28f * t))
+        }
+    }

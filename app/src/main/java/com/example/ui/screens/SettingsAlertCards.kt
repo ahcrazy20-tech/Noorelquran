@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -100,9 +101,31 @@ fun AdhanSettingsCard(viewModel: NoorMainViewModel, palette: NoorPalette) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 4.dp)
         )
-        AlertSwitch("احترام وضع الصامت", "لا يُرفع الأذان بصوت لو الموبايل صامت أو هزاز", alerts.respectSilentMode, palette) { on ->
+        AlertSwitch("احترام وضع الصامت", "لو الموبايل صامت: إشعار بارز مع اهتزاز بدل صوت الأذان", alerts.respectSilentMode, palette) { on ->
             viewModel.updateAlerts { it.copy(respectSilentMode = on) }
         }
+        AlertSwitch("شاشة الأذان الكاملة", "تنوّر الشاشة فوق القفل باسم الصلاة وزر إيقاف كبير (زر الصوت يوقفه كمان)", alerts.adhanFullScreen, palette) { on ->
+            viewModel.updateAlerts { it.copy(adhanFullScreen = on) }
+        }
+        AlertSwitch("بداية هادئة للأذان", "يبدأ الصوت منخفضاً ويعلو تدريجياً خلال ٨ ثوانٍ", alerts.adhanFadeIn, palette) { on ->
+            viewModel.updateAlerts { it.copy(adhanFadeIn = on) }
+        }
+        AlertSwitch("التكبير فقط", "يرفع أول الأذان (حوالي ٢٥ ثانية) ثم يخفت بهدوء", alerts.adhanTakbeerOnly, palette) { on ->
+            viewModel.updateAlerts { it.copy(adhanTakbeerOnly = on) }
+        }
+        Text(
+            "مستوى صوت الأذان: ${arabicNumber(alerts.adhanVolume)}٪",
+            color = palette.text,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        Slider(
+            value = alerts.adhanVolume.toFloat(),
+            onValueChange = { v -> viewModel.updateAlerts { it.copy(adhanVolume = (v / 10).toInt() * 10) } },
+            valueRange = 30f..100f,
+            steps = 6,
+            colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent)
+        )
         Text("تنبيه قبل الأذان", color = palette.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(0, 5, 10, 15, 20, 30).forEach { m ->
@@ -210,8 +233,26 @@ fun SalawatSettingsCard(viewModel: NoorMainViewModel, palette: NoorPalette) {
                     viewModel.updateAlerts { it.copy(salawatVoice = SalawatVoice.SILENT) }
                 }
             }
+            if (alerts.salawatVoice != SalawatVoice.SILENT) {
+                Text(
+                    "مستوى الصوت: ${arabicNumber(alerts.salawatVolume)}٪",
+                    color = palette.text,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Slider(
+                    value = alerts.salawatVolume.toFloat(),
+                    onValueChange = { v -> viewModel.updateAlerts { it.copy(salawatVolume = (v / 10).toInt() * 10) } },
+                    valueRange = 20f..100f,
+                    steps = 7,
+                    colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent)
+                )
+                AlertSwitch("سكوت أثناء التلاوة", "لا يتكلم فوق الشيخ وأنت بتسمع القرآن (الإشعار يظهر عادي)", alerts.salawatQuietDuringRecitation, palette) { on ->
+                    viewModel.updateAlerts { it.copy(salawatQuietDuringRecitation = on) }
+                }
+            }
             Text(
-                "الصوت يستخدم محرك النطق العربي في الموبايل، ويمكنك اختيار تسجيل قصير (أقل من ٩ ثوانٍ) بصوت تحبه.",
+                "الصوت يستخدم محرك النطق العربي في الموبايل، ويمكنك اختيار تسجيل قصير (أقل من ٩ ثوانٍ) بصوت تحبه. وأي فيديو شغال صوته بيوطى لحظياً بدل ما يتداخل.",
                 color = palette.textSecondary,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 4.dp)

@@ -5,7 +5,19 @@ import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
+import com.example.R
+import com.example.notifications.NoorAlert
+import com.example.notifications.NoorNotifications
+import java.io.File
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -20,7 +32,11 @@ class QuranPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        // Streamed ayat are kept in a disk cache: repeating an ayah, A-B loops and replaying a page
+        // don't download again, and playback keeps going on a weak connection.
+        val dataSource = DefaultDataSource.Factory(this, AudioCache.factory(this))
         val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -39,6 +55,16 @@ class QuranPlaybackService : MediaSessionService() {
             0,
             launchIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        // Arabic, organised notification channel (Media3's default one is called "Now playing").
+        NoorNotifications.ensureChannels(this)
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId(NoorAlert.PLAYBACK.channelId)
+                .setChannelName(R.string.channel_playback)
+                .setNotificationId(7100)
+                .build()
+                .apply { setSmallIcon(R.drawable.ic_stat_noor) }
         )
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
@@ -84,4 +110,30 @@ object PlaybackBridge {
     fun detach() {
         player = null
     }
+}
+
+/** One disk cache for streamed recitations per process (SimpleCache allows a single instance per folder). */
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+object AudioCache {
+    private const val MAX_BYTES = 300L * 1024 * 1024
+    @Volatile private var cache: SimpleCache? = null
+
+    private fun cache(context: android.content.Context): SimpleCache = cache ?: synchronized(this) {
+        cache ?: SimpleCache(
+            File(context.cacheDir, "recitation_cache"),
+            LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+            StandaloneDatabaseProvider(context.applicationContext)
+        ).also { cache = it }
+    }
+
+    fun factory(context: android.content.Context): CacheDataSource.Factory =
+        CacheDataSource.Factory()
+            .setCache(cache(context))
+            .setUpstreamDataSourceFactory(
+                DefaultHttpDataSource.Factory()
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(12_000)
+                    .setReadTimeoutMs(15_000)
+            )
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 }

@@ -6,12 +6,26 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.app.NotificationManagerCompat
 import com.example.data.prefs.NoorPreferences
 import com.example.domain.Prayer
 import com.example.domain.PrayerTimesCalculator
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.TimeZone
+
+/** One alarm the app will raise: shown in Settings as "upcoming alerts" and handed to AlarmManager. */
+data class PlannedAlert(
+    val code: Int,
+    val at: Long,
+    val kind: String,
+    val alert: NoorAlert,
+    val title: String,
+    val body: String,
+    val isFajr: Boolean = false,
+    /** Auto-dismiss after this many minutes (overrides the channel default), or null. */
+    val timeoutMinutes: Int? = null
+)
 
 /**
  * Schedules the adhan, morning/evening adhkar and daily wird reminders with AlarmManager.
@@ -21,17 +35,23 @@ import java.util.TimeZone
 object AdhanScheduler {
 
     private const val ACTION_ALARM = "com.example.noor.ALARM"
+    const val ACTION_SNOOZE = "com.example.noor.SNOOZE"
     private const val EXTRA_KIND = "kind"
     private const val EXTRA_TITLE = "title"
     private const val EXTRA_BODY = "body"
     private const val EXTRA_ID = "nid"
+    private const val EXTRA_ALERT = "alert"
+    private const val EXTRA_TIMEOUT = "timeout"
+    private const val EXTRA_MINUTES = "minutes"
 
-    private const val KIND_PRAYER = "prayer"
-    private const val KIND_ADHKAR = "adhkar"
+    const val KIND_PRAYER = "prayer"
+    const val KIND_ADHKAR = "adhkar"
     private const val KIND_RESCHEDULE = "reschedule"
-    private const val KIND_PRE = "pre"
-    private const val KIND_BRIEFING = "briefing"
+    const val KIND_PRE = "pre"
+    const val KIND_BRIEFING = "briefing"
     private const val EXTRA_FAJR = "is_fajr"
+
+    private const val SNOOZE_CODE = 230
 
     private val allRequestCodes: List<Int> =
         (0..19).toList() + (100..119).toList() + (200..209).toList() + (300..339).toList() + (210..219).toList() + listOf(999)
@@ -42,18 +62,14 @@ object AdhanScheduler {
         return am.canScheduleExactAlarms()
     }
 
-    fun scheduleAll(context: Context) {
+    /** Everything that will ring in the next two days, in time order. */
+    fun plan(context: Context, now: Long = System.currentTimeMillis()): List<PlannedAlert> {
         val app = context.applicationContext
-        val am = app.getSystemService(AlarmManager::class.java) ?: return
-        allRequestCodes.forEach { code -> am.cancel(pendingIntent(app, code, null)) }
-
         val settings = NoorPreferences.get(app).current
         val alerts = AlertSettingsStore.get(app).current
-        SalawatReminder.schedule(app)
-        runCatching { com.example.widget.NoorWidgets.updateAll(app) }
-        val place = settings.place ?: return
+        val place = settings.place ?: return emptyList()
         val tz = TimeZone.getTimeZone(place.timeZoneId)
-        val now = System.currentTimeMillis()
+        val out = ArrayList<PlannedAlert>()
 
         for (dayOffset in 0..1) {
             val cal = Calendar.getInstance(tz)
@@ -70,22 +86,23 @@ object AdhanScheduler {
                         append("حان الآن موعد أذان ${prayer.arabicName} حسب توقيت ${place.nameArabic} (${times.formatted(prayer)}).")
                         if (prayer == Prayer.FAJR) append(" الصلاة خير من النوم.") else append(" حيّ على الصلاة، حيّ على الفلاح.")
                     }
-                    schedule(app, am, dayOffset * 10 + prayer.ordinal, at, KIND_PRAYER, "صلاة ${prayer.arabicName}", body, prayer == Prayer.FAJR)
+                    out += PlannedAlert(dayOffset * 10 + prayer.ordinal, at, KIND_PRAYER, NoorAlert.PRAYER, "صلاة ${prayer.arabicName}", body, prayer == Prayer.FAJR)
                 }
                 val iqama = alerts.iqamaMinutes
                 if (iqama > 0 && at + iqama * 60_000L > now) {
-                    schedule(
-                        app, am, 320 + dayOffset * 10 + prayer.ordinal, at + iqama * 60_000L, KIND_ADHKAR,
+                    out += PlannedAlert(
+                        320 + dayOffset * 10 + prayer.ordinal, at + iqama * 60_000L, KIND_ADHKAR, NoorAlert.IQAMA,
                         "إقامة صلاة ${prayer.arabicName}",
                         "قد قامت الصلاة — «أرحنا بها يا بلال». استوُوا واعتدلوا."
                     )
                 }
                 val pre = alerts.preReminderMinutes
                 if (pre > 0 && at - pre * 60_000L > now) {
-                    schedule(
-                        app, am, 300 + dayOffset * 10 + prayer.ordinal, at - pre * 60_000L, KIND_PRE,
-                        "بعد ${pre} دقائق: أذان ${prayer.arabicName}",
-                        "استعد للصلاة وتوضأ — ${times.formatted(prayer)} حسب توقيت ${place.nameArabic}"
+                    out += PlannedAlert(
+                        300 + dayOffset * 10 + prayer.ordinal, at - pre * 60_000L, KIND_PRE, NoorAlert.PRE_PRAYER,
+                        "بعد $pre دقائق: أذان ${prayer.arabicName}",
+                        "استعد للصلاة وتوضأ — ${times.formatted(prayer)} حسب توقيت ${place.nameArabic}",
+                        timeoutMinutes = pre
                     )
                 }
             }
@@ -93,11 +110,11 @@ object AdhanScheduler {
                 val morning = times.epochMillis(Prayer.FAJR) + 30 * 60_000L
                 val evening = times.epochMillis(Prayer.ASR) + 30 * 60_000L
                 if (morning > now) {
-                    schedule(app, am, 100 + dayOffset * 10, morning, KIND_ADHKAR,
+                    out += PlannedAlert(100 + dayOffset * 10, morning, KIND_ADHKAR, NoorAlert.ADHKAR,
                         "أذكار الصباح", "«أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ» — حان وقت أذكار الصباح.")
                 }
                 if (evening > now) {
-                    schedule(app, am, 101 + dayOffset * 10, evening, KIND_ADHKAR,
+                    out += PlannedAlert(101 + dayOffset * 10, evening, KIND_ADHKAR, NoorAlert.ADHKAR,
                         "أذكار المساء", "حصّن يومك بأذكار المساء، تقبّل الله منك.")
                 }
             }
@@ -108,15 +125,16 @@ object AdhanScheduler {
                 val reason = com.example.domain.FastingCalendar.sunnahReason(tomorrowCal.get(Calendar.DAY_OF_WEEK), tomorrowHijri)
                 val evening = times.epochMillis(Prayer.ISHA) + 20 * 60_000L
                 if (reason != null && evening > now) {
-                    schedule(app, am, 210 + dayOffset, evening, KIND_ADHKAR, "غداً فرصة صيام 🌙", "$reason. لا تنسَ نية الصيام والسحور.")
+                    out += PlannedAlert(210 + dayOffset, evening, KIND_ADHKAR, NoorAlert.FASTING, "غداً فرصة صيام 🌙", "$reason. لا تنسَ نية الصيام والسحور.")
                 }
             }
             val todayHijri = com.example.domain.HijriUtil.hijriFor(cal.timeInMillis, tz, settings.hijriAdjustment)
             if (alerts.suhoorReminder && todayHijri.month == com.example.domain.FastingCalendar.RAMADAN) {
                 val suhoor = times.epochMillis(Prayer.FAJR) - alerts.suhoorMinutes * 60_000L
                 if (suhoor > now) {
-                    schedule(app, am, 212 + dayOffset, suhoor, KIND_ADHKAR, "وقت السحور",
-                        "«تسحّروا فإن في السحور بركة» متفق عليه — الفجر ${times.formatted(Prayer.FAJR)}")
+                    out += PlannedAlert(212 + dayOffset, suhoor, KIND_ADHKAR, NoorAlert.FASTING, "وقت السحور",
+                        "«تسحّروا فإن في السحور بركة» متفق عليه — الفجر ${times.formatted(Prayer.FAJR)}",
+                        timeoutMinutes = alerts.suhoorMinutes)
                 }
             }
             if (alerts.briefingEnabled) {
@@ -125,18 +143,35 @@ object AdhanScheduler {
                     set(Calendar.HOUR_OF_DAY, alerts.briefingHour); set(Calendar.MINUTE, alerts.briefingMinute); set(Calendar.SECOND, 0)
                 }.timeInMillis
                 if (at > now) {
-                    schedule(app, am, 216 + dayOffset, at, KIND_BRIEFING, "نشرتك الصباحية جاهزة ☀️",
+                    out += PlannedAlert(216 + dayOffset, at, KIND_BRIEFING, NoorAlert.BRIEFING, "نشرتك الصباحية جاهزة ☀️",
                         "اضغط لتسمع آية اليوم وذكر الصباح وورد ختمتك بالصوت")
                 }
             }
             if (settings.dailyWirdReminder) {
                 val wird = times.epochMillis(Prayer.ISHA) + 45 * 60_000L
                 if (wird > now) {
-                    schedule(app, am, 200 + dayOffset, wird, KIND_ADHKAR,
+                    out += PlannedAlert(200 + dayOffset, wird, KIND_ADHKAR, NoorAlert.WIRD,
                         "وردك القرآني اليومي", "هل قرأت وردك اليوم؟ افتح المصحف وتابع من حيث توقفت.")
                 }
             }
         }
+        return out.sortedBy { it.at }
+    }
+
+    fun scheduleAll(context: Context) {
+        val app = context.applicationContext
+        val am = app.getSystemService(AlarmManager::class.java) ?: return
+        allRequestCodes.forEach { code -> am.cancel(pendingIntent(app, code, null)) }
+        NoorNotifications.ensureChannels(app)
+        SalawatReminder.schedule(app)
+        runCatching { com.example.widget.NoorWidgets.updateAll(app) }
+        val settings = NoorPreferences.get(app).current
+        val place = settings.place ?: return
+        val tz = TimeZone.getTimeZone(place.timeZoneId)
+        val now = System.currentTimeMillis()
+
+        plan(app, now).forEach { p -> schedule(app, am, p) }
+
         // Re-plan every day shortly after midnight.
         val midnight = Calendar.getInstance(tz).apply {
             timeInMillis = now
@@ -145,19 +180,27 @@ object AdhanScheduler {
             set(Calendar.MINUTE, 5)
             set(Calendar.SECOND, 0)
         }.timeInMillis
-        schedule(app, am, 999, midnight, KIND_RESCHEDULE, "", "")
+        schedule(app, am, PlannedAlert(999, midnight, KIND_RESCHEDULE, NoorAlert.PRAYER, "", ""))
     }
 
-    private fun schedule(context: Context, am: AlarmManager, code: Int, at: Long, kind: String, title: String, body: String, isFajr: Boolean = false) {
-        val intent = Intent(context, AdhanReceiver::class.java).apply {
+    private fun alarmIntent(context: Context, p: PlannedAlert): Intent =
+        Intent(context, AdhanReceiver::class.java).apply {
             action = ACTION_ALARM
-            putExtra(EXTRA_FAJR, isFajr)
-            putExtra(EXTRA_KIND, kind)
-            putExtra(EXTRA_TITLE, title)
-            putExtra(EXTRA_BODY, body)
-            putExtra(EXTRA_ID, code)
+            putExtra(EXTRA_FAJR, p.isFajr)
+            putExtra(EXTRA_KIND, p.kind)
+            putExtra(EXTRA_TITLE, p.title)
+            putExtra(EXTRA_BODY, p.body)
+            putExtra(EXTRA_ID, p.code)
+            putExtra(EXTRA_ALERT, p.alert.name)
+            putExtra(EXTRA_TIMEOUT, p.timeoutMinutes ?: 0)
         }
-        val pi = pendingIntent(context, code, intent)
+
+    private fun schedule(context: Context, am: AlarmManager, p: PlannedAlert) {
+        setAlarm(context, am, p.at, pendingIntent(context, p.code, alarmIntent(context, p)))
+    }
+
+    /** Exact and allowed in Doze when Android lets us; otherwise the closest the system allows. */
+    internal fun setAlarm(context: Context, am: AlarmManager, at: Long, pi: PendingIntent) {
         try {
             if (canScheduleExact(context)) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
@@ -177,36 +220,63 @@ object AdhanScheduler {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-    internal fun handleAlarm(context: Context, intent: Intent) {
-        when (intent.getStringExtra(EXTRA_KIND)) {
-            KIND_PRAYER -> {
-                val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-                val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
-                val started = AdhanPlayerService.start(context, title, body, intent.getBooleanExtra(EXTRA_FAJR, false))
-                if (!started) NoorNotifications.post(context, 1000 + intent.getIntExtra(EXTRA_ID, 0), title, body, isPrayer = true)
-            }
-            KIND_BRIEFING -> NoorNotifications.post(
-                context,
-                1000 + intent.getIntExtra(EXTRA_ID, 0),
-                intent.getStringExtra(EXTRA_TITLE).orEmpty(),
-                intent.getStringExtra(EXTRA_BODY).orEmpty(),
-                isPrayer = false,
-                openTab = "briefing"
-            )
-            KIND_ADHKAR, KIND_PRE -> NoorNotifications.post(
-                context,
-                1000 + intent.getIntExtra(EXTRA_ID, 0),
-                intent.getStringExtra(EXTRA_TITLE).orEmpty(),
-                intent.getStringExtra(EXTRA_BODY).orEmpty(),
-                isPrayer = false
-            )
+    /** "Remind me later" button: dismisses the notification and raises it again in [minutes]. */
+    fun snoozeIntent(context: Context, id: Int, alert: NoorAlert, title: String, body: String, minutes: Int): PendingIntent {
+        val intent = Intent(context, AdhanReceiver::class.java).apply {
+            action = ACTION_SNOOZE
+            putExtra(EXTRA_ID, id)
+            putExtra(EXTRA_ALERT, alert.name)
+            putExtra(EXTRA_TITLE, title)
+            putExtra(EXTRA_BODY, body)
+            putExtra(EXTRA_MINUTES, minutes)
         }
-        scheduleAll(context)
+        return PendingIntent.getBroadcast(context, 60_000 + id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    internal fun handleSnooze(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val id = intent.getIntExtra(EXTRA_ID, 0)
+        NotificationManagerCompat.from(app).cancel(id)
+        val am = app.getSystemService(AlarmManager::class.java) ?: return
+        val minutes = intent.getIntExtra(EXTRA_MINUTES, 30).coerceIn(5, 240)
+        val p = PlannedAlert(
+            code = SNOOZE_CODE,
+            at = System.currentTimeMillis() + minutes * 60_000L,
+            kind = KIND_ADHKAR,
+            alert = NoorAlert.byName(intent.getStringExtra(EXTRA_ALERT)) ?: NoorAlert.ADHKAR,
+            title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
+            body = intent.getStringExtra(EXTRA_BODY).orEmpty()
+        )
+        schedule(app, am, p)
+    }
+
+    internal fun handleAlarm(context: Context, intent: Intent) {
+        val kind = intent.getStringExtra(EXTRA_KIND)
+        val id = 1000 + intent.getIntExtra(EXTRA_ID, 0)
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
+        val timeout = intent.getIntExtra(EXTRA_TIMEOUT, 0).takeIf { it > 0 }
+        when (kind) {
+            KIND_PRAYER -> {
+                val started = AdhanPlayerService.start(context, title, body, intent.getBooleanExtra(EXTRA_FAJR, false))
+                if (!started) NoorNotifications.post(context, id, NoorAlert.PRAYER, title, body)
+            }
+            KIND_BRIEFING, KIND_ADHKAR, KIND_PRE -> {
+                val alert = NoorAlert.byName(intent.getStringExtra(EXTRA_ALERT))
+                    ?: if (kind == KIND_BRIEFING) NoorAlert.BRIEFING else if (kind == KIND_PRE) NoorAlert.PRE_PRAYER else NoorAlert.ADHKAR
+                NoorNotifications.post(context, id, alert, title, body, timeout)
+            }
+        }
+        if (intent.getIntExtra(EXTRA_ID, 0) != SNOOZE_CODE) scheduleAll(context)
     }
 }
 
 class AdhanReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AdhanScheduler.ACTION_SNOOZE) {
+            AdhanScheduler.handleSnooze(context, intent)
+            return
+        }
         AdhanScheduler.handleAlarm(context, intent)
         if (intent.getStringExtra("kind") == "reschedule") {
             // Once a day: look for a new version of the app in the background.
@@ -222,7 +292,7 @@ class AdhanReceiver : BroadcastReceiver() {
     }
 }
 
-/** Restores alarms after reboot, app update, or a time / time-zone change. */
+/** Restores alarms after reboot, app update, a time / time-zone change, or when exact alarms are allowed. */
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         AdhanScheduler.scheduleAll(context)

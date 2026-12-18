@@ -1,6 +1,5 @@
 package com.example.notifications
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -17,17 +16,24 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.example.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** What the adhan screen shows. */
+data class AdhanState(val title: String, val body: String, val playing: Boolean, val isFajr: Boolean)
 
 /**
  * Plays the full adhan at prayer time (a notification sound would be cut after ~30 seconds).
- * Shows a "stop" button, respects silent mode when the user wants, and leaves a notification with
- * the dua after the adhan when it finishes.
+ * Shows a full-screen adhan page over the lock screen and a heads-up notification with a stop
+ * button; starts softly and rises; keeps the CPU awake while playing; never plays during a call;
+ * and when the phone is silent it still shows a prominent notification instead of nothing.
  */
 class AdhanPlayerService : Service() {
 
@@ -36,6 +42,9 @@ class AdhanPlayerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var title: String = ""
     private var body: String = ""
+    private var isFajr = false
+    private var targetVolume = 1f
+    private var fadeStep = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,35 +55,40 @@ class AdhanPlayerService : Service() {
         }
         title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "حان وقت الصلاة" }
         body = intent?.getStringExtra(EXTRA_BODY).orEmpty()
-        val isFajr = intent?.getBooleanExtra(EXTRA_FAJR, false) == true
+        isFajr = intent?.getBooleanExtra(EXTRA_FAJR, false) == true
 
-        ensureChannels(this)
+        NoorNotifications.ensureChannels(this)
+        val settings = AlertSettingsStore.get(this).current
         try {
             ServiceCompat.startForeground(
-                this, NOTIFICATION_ID, playingNotification(),
+                this, NOTIFICATION_ID, playingNotification(settings.adhanFullScreen),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
             )
         } catch (e: Exception) {
             Log.w(TAG, "Could not start foreground adhan", e)
-            postFinalNotification(this, title, body)
+            postPrayerNotification(this, title, body)
             stopSelf()
             return START_NOT_STICKY
         }
+        _state.value = AdhanState(title, body, playing = true, isFajr = isFajr)
 
-        val settings = AlertSettingsStore.get(this).current
         val audio = getSystemService(AudioManager::class.java)
         val silent = audio != null && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL
-        if (settings.respectSilentMode && silent) {
-            finish(showDua = true)
+        val inCall = audio != null && (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION)
+        if ((settings.respectSilentMode && silent) || inCall) {
+            // No sound, but the time must still be announced clearly on the screen.
+            finish(showDua = false)
+            postPrayerNotification(this, title, body)
             return START_NOT_STICKY
         }
-        play(resolveSound(this, settings, isFajr))
-        // Safety net: never play longer than 6 minutes.
-        handler.postDelayed({ finish(showDua = true) }, 6 * 60_000L)
+        targetVolume = (settings.adhanVolume.coerceIn(30, 100)) / 100f
+        play(resolveSound(this, settings, isFajr), settings.adhanFadeIn)
+        val limit = if (settings.adhanTakbeerOnly) TAKBEER_MS else 6 * 60_000L
+        if (settings.adhanTakbeerOnly) handler.postDelayed({ fadeOutAndFinish() }, limit) else handler.postDelayed({ finish(showDua = true) }, limit)
         return START_NOT_STICKY
     }
 
-    private fun play(uri: Uri?) {
+    private fun play(uri: Uri?, fadeIn: Boolean) {
         if (uri == null) {
             finish(showDua = true)
             return
@@ -87,20 +101,51 @@ class AdhanPlayerService : Service() {
         try {
             player = MediaPlayer().apply {
                 setAudioAttributes(attrs)
+                setWakeMode(this@AdhanPlayerService, PowerManager.PARTIAL_WAKE_LOCK)
                 setDataSource(this@AdhanPlayerService, uri)
                 isLooping = false
                 setOnCompletionListener { finish(showDua = true) }
                 setOnErrorListener { _, _, _ -> finish(showDua = true); true }
                 prepare()
+                val start = if (fadeIn) targetVolume * 0.15f else targetVolume
+                setVolume(start, start)
                 start()
+            }
+            if (fadeIn) {
+                fadeStep = 0
+                handler.post(fadeInRunnable)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Adhan playback failed, falling back to alarm tone", e)
             player?.release()
             player = null
             val fallback = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            if (uri != fallback && fallback != null) play(fallback) else finish(showDua = true)
+            if (uri != fallback && fallback != null) play(fallback, fadeIn) else finish(showDua = true)
         }
+    }
+
+    private val fadeInRunnable = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            fadeStep++
+            val v = targetVolume * (0.15f + 0.85f * (fadeStep / FADE_STEPS.toFloat())).coerceAtMost(1f)
+            runCatching { p.setVolume(v, v) }
+            if (fadeStep < FADE_STEPS) handler.postDelayed(this, 400L)
+        }
+    }
+
+    private fun fadeOutAndFinish() {
+        val p = player ?: return finish(showDua = true)
+        var step = 0
+        handler.removeCallbacks(fadeInRunnable)
+        handler.post(object : Runnable {
+            override fun run() {
+                step++
+                val v = targetVolume * (1f - step / 10f)
+                runCatching { p.setVolume(v.coerceAtLeast(0f), v.coerceAtLeast(0f)) }
+                if (step < 10) handler.postDelayed(this, 250L) else finish(showDua = true)
+            }
+        })
     }
 
     private fun requestFocus(attrs: AudioAttributes) {
@@ -119,6 +164,7 @@ class AdhanPlayerService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
         }
+        _state.value = _state.value?.copy(playing = false)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         if (showDua && title.isNotBlank()) postFinalNotification(this, title, body)
         stopSelf()
@@ -128,32 +174,37 @@ class AdhanPlayerService : Service() {
         handler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
+        _state.value = _state.value?.copy(playing = false)
         super.onDestroy()
     }
 
-    private fun playingNotification() = NotificationCompat.Builder(this, CHANNEL_PLAYING)
-        .setSmallIcon(R.drawable.ic_stat_noor)
-        .setColor(0xFFD4AF37.toInt())
-        .setContentTitle("🕌 $title")
-        .setContentText("الله أكبر الله أكبر… حان الآن وقت الصلاة")
-        .setPriority(NotificationCompat.PRIORITY_MAX)
-        .setCategory(NotificationCompat.CATEGORY_ALARM)
-        .setOngoing(true)
-        .setContentIntent(openApp(this))
-        .addAction(0, "إيقاف الأذان", PendingIntent.getService(
-            this, 1, Intent(this, AdhanPlayerService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        ))
-        .build()
+    private fun playingNotification(fullScreen: Boolean) =
+        NoorNotifications.builder(this, NoorAlert.ADHAN, "🕌 $title", body.ifBlank { "الله أكبر الله أكبر… حان الآن وقت الصلاة" }, 7001)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(screenIntent(this))
+            .addAction(0, "⏹ إيقاف الأذان", stopIntent(this))
+            .apply { if (fullScreen) setFullScreenIntent(screenIntent(this@AdhanPlayerService), true) }
+            .build()
 
     companion object {
         private const val TAG = "AdhanPlayer"
-        const val CHANNEL_PLAYING = "noor_adhan_playing"
         private const val NOTIFICATION_ID = 7000
+        private const val PRAYER_NOTIFICATION_ID = 7003
         private const val ACTION_STOP = "com.example.noor.STOP_ADHAN"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_BODY = "body"
         private const val EXTRA_FAJR = "fajr"
+        private const val FADE_STEPS = 20
+        private const val TAKBEER_MS = 25_000L
+
+        private val _state = MutableStateFlow<AdhanState?>(null)
+        /** The current or last adhan, for the full-screen adhan page. */
+        val state: StateFlow<AdhanState?> = _state.asStateFlow()
+
+        val isPlaying: Boolean get() = _state.value?.playing == true
 
         const val DUA_AFTER_ADHAN =
             "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ، وَالصَّلَاةِ الْقَائِمَةِ، آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ، وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ (رواه البخاري)"
@@ -173,17 +224,16 @@ class AdhanPlayerService : Service() {
             }
         }
 
-        fun ensureChannels(context: Context) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-            val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_PLAYING, "صوت الأذان", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "يظهر أثناء تشغيل الأذان مع زر الإيقاف"
-                    setSound(null, null)
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 300, 150, 300)
-                }
-            )
+        fun stop(context: Context) {
+            if (!isPlaying) return
+            runCatching { context.startService(Intent(context, AdhanPlayerService::class.java).setAction(ACTION_STOP)) }
+        }
+
+        /** Android 14+ may refuse full-screen pages; then the adhan shows as a heads-up notification. */
+        fun canUseFullScreen(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < 34) return true
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+            return nm.canUseFullScreenIntent()
         }
 
         fun resolveSound(context: Context, s: AlertSettings, isFajr: Boolean): Uri? {
@@ -200,27 +250,32 @@ class AdhanPlayerService : Service() {
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         }
 
-        private fun openApp(context: Context): PendingIntent {
-            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                ?: Intent().setClassName(context, "com.example.MainActivity")
-            return PendingIntent.getActivity(context, 7001, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        private fun stopIntent(context: Context): PendingIntent = PendingIntent.getService(
+            context, 1, Intent(context, AdhanPlayerService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        private fun screenIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+            context, 7004,
+            Intent(context, AdhanActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        /** Prominent (heads-up) "prayer time" notice used when the adhan can't be heard. */
+        fun postPrayerNotification(context: Context, title: String, body: String) {
+            NoorNotifications.post(
+                context, PRAYER_NOTIFICATION_ID, NoorAlert.PRAYER, "🕌 $title",
+                (if (body.isNotBlank()) "$body\n\n" else "") + "دعاء ما بعد الأذان:\n$DUA_AFTER_ADHAN"
+            )
         }
 
-        /** Silent notification left after the adhan, with the dua after the adhan. */
+        /** Calm notification left after the adhan, with the dua after the adhan. */
         fun postFinalNotification(context: Context, title: String, body: String) {
-            ensureChannels(context)
-            if (!NoorNotifications.canPost(context)) return
             val text = (if (body.isNotBlank()) "$body\n\n" else "") + "دعاء ما بعد الأذان:\n$DUA_AFTER_ADHAN"
-            val n = NotificationCompat.Builder(context, NoorNotifications.CHANNEL_QUIET)
-                .setSmallIcon(R.drawable.ic_stat_noor)
-                .setColor(0xFFD4AF37.toInt())
-                .setContentTitle(title)
-                .setContentText(body.ifBlank { "حان وقت الصلاة" })
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setContentIntent(openApp(context))
-                .setAutoCancel(true)
-                .build()
-            runCatching { NotificationManagerCompat.from(context).notify(7002, n) }
+            NoorNotifications.post(context, 7002, NoorAlert.AFTER_ADHAN, title, text) {
+                setContentText(body.ifBlank { "حان وقت الصلاة" })
+            }
+            runCatching { NotificationManagerCompat.from(context).cancel(PRAYER_NOTIFICATION_ID) }
         }
     }
 }
