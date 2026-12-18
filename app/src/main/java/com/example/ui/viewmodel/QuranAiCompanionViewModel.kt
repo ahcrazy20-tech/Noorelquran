@@ -296,13 +296,20 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
     }
 
     private val localSystemPrompt: String
-        get() = systemPrompt + "\n- أنت تعمل الآن على هاتف المستخدم بدون إنترنت: أجب باختصار ووضوح، ولا تذكر آية إلا إذا كنت متأكداً من نصها."
+        get() = systemPrompt + "\n- أجب عن \"سؤال المستخدم\" مباشرة وبالعربية.\n- أنت تعمل الآن على هاتف المستخدم بدون إنترنت: أجب باختصار ووضوح، ولا تذكر آية إلا إذا كنت متأكداً من نصها."
 
     private fun localPrompt(history: List<AiTurn>, prompt: String): String {
-        val recent = history.takeLast(6)
-        if (recent.isEmpty()) return prompt
-        val past = recent.joinToString("\n") { (if (it.isUser) "المستخدم: " else "المساعد: ") + it.text.take(500) }
-        return "المحادثة السابقة باختصار:\n$past\n\n$prompt"
+        // The on-device model has a small context: keep the reading context and history short and
+        // put the question last, clearly labelled.
+        val shortPrompt = if (prompt.startsWith("سياق القراءة الحالية:")) {
+            val ctx = prompt.substringBefore("\n\nسؤالي:").take(700)
+            val q = prompt.substringAfter("\n\nسؤالي:", prompt).trim()
+            "$ctx\n\nسؤال المستخدم: $q"
+        } else "سؤال المستخدم: $prompt"
+        val recent = history.takeLast(4)
+        if (recent.isEmpty()) return shortPrompt
+        val past = recent.joinToString("\n") { (if (it.isUser) "المستخدم: " else "المساعد: ") + it.text.take(300) }
+        return "المحادثة السابقة باختصار:\n$past\n\n$shortPrompt"
     }
 
     fun downloadLocalModel() = localAi.startDownload()
