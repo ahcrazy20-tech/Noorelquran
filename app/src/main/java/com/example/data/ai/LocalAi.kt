@@ -102,11 +102,39 @@ class LocalAi private constructor(context: Context) {
 
     val spec: LocalModelSpec get() = LocalModels.all.firstOrNull { it.id == prefs.getString(KEY_MODEL, null) } ?: LocalModels.QWEN_1_5B
 
-    val isReady: Boolean get() = _status.value is Status.Ready
+    /**
+     * True when the last attempt to load the model killed the app (a native crash or the system
+     * running out of memory can't be caught). The model is then kept off until the user retries,
+     * so the app never crashes again on launch.
+     */
+    private val _blocked = MutableStateFlow(false)
+    val blocked: StateFlow<Boolean> = _blocked.asStateFlow()
+
+    val isReady: Boolean get() = _status.value is Status.Ready && !_blocked.value
     val lastEngineError: String? get() = lastError
     val label: String get() = "على الجهاز • " + (modelFile()?.name?.substringBefore('_')?.substringBefore(".litertlm") ?: spec.title)
 
-    init { refreshStatus() }
+    init {
+        if (prefs.getBoolean(KEY_INIT_PENDING, false)) {
+            // We were loading the model when the process died: don't try again on our own.
+            prefs.edit().putBoolean(KEY_INIT_PENDING, false).putBoolean(KEY_BLOCKED, true).putBoolean(KEY_GPU, false).commit()
+            _useGpu.value = false
+        }
+        _blocked.value = prefs.getBoolean(KEY_BLOCKED, false)
+        if (_blocked.value) {
+            lastError = "الموديل قفل التطبيق آخر مرة وهو بيتحمّل (غالباً الرامات مش كفاية). اتوقف تلقائياً عشان التطبيق يفضل شغال."
+            _engineState.value = EngineState.Failed
+        }
+        refreshStatus()
+    }
+
+    /** The user asks to try the phone model again after it crashed (on the processor, never the GPU). */
+    fun unblock() {
+        prefs.edit().putBoolean(KEY_BLOCKED, false).apply()
+        _blocked.value = false
+        lastError = null
+        _engineState.value = EngineState.Idle
+    }
 
     private fun partFile() = File(dir, spec.fileName + ".part")
 
@@ -190,6 +218,8 @@ class LocalAi private constructor(context: Context) {
                     }
                     if (!isActive) return@launch
                     if (total > 0 && done < total) throw IllegalStateException("التنزيل اتقطع، اضغط استكمال")
+                    // A cut download must never be loaded (a broken model file crashes the native loader).
+                    if (done < spec.approxBytes * 9 / 10) throw IllegalStateException("الملف المتنزّل ناقص، اضغط استكمال")
                 }
                 val target = File(dir, spec.fileName)
                 if (!part.renameTo(target)) throw IllegalStateException("تعذر حفظ ملف الموديل")
@@ -242,8 +272,15 @@ class LocalAi private constructor(context: Context) {
 
     private suspend fun engine(): Engine = engineLock.withLock {
         engine?.let { return@withLock it }
+        if (_blocked.value) throw IllegalStateException(lastError ?: "الموديل المحلي متوقف")
         val file = modelFile() ?: throw IllegalStateException("الموديل المحلي مش متنزّل")
+        val ram = totalRamBytes()
+        if (ram in 1 until MIN_RAM_TO_LOAD) {
+            throw IllegalStateException("رامات الموبايل (${gb(ram)} جيجا) أقل من اللازم لتشغيل الموديل على الجهاز")
+        }
         _engineState.value = EngineState.Loading
+        // Written synchronously: if the native load kills the process, the next launch knows.
+        prefs.edit().putBoolean(KEY_INIT_PENDING, true).commit()
         try {
             val created = withContext(Dispatchers.IO) {
                 fun build(gpu: Boolean) = Engine(
@@ -258,11 +295,13 @@ class LocalAi private constructor(context: Context) {
                     build(false)
                 } else build(false)
             }
+            prefs.edit().putBoolean(KEY_INIT_PENDING, false).commit()
             engine = created
             _engineState.value = EngineState.Loaded
             lastError = null
             created
         } catch (e: Throwable) {
+            prefs.edit().putBoolean(KEY_INIT_PENDING, false).commit()
             _engineState.value = EngineState.Failed
             lastError = e.message
             throw IllegalStateException("تعذر تشغيل الموديل على الجهاز: ${e.message}", e)
@@ -337,6 +376,9 @@ class LocalAi private constructor(context: Context) {
         private const val KEY_GPU = "use_gpu"
         private const val KEY_MODEL = "model_id"
         private const val KEY_TOTAL = "total_bytes"
+        private const val KEY_INIT_PENDING = "init_pending"
+        private const val KEY_BLOCKED = "blocked_after_crash"
+        private const val MIN_RAM_TO_LOAD = 3_500_000_000L
         private const val IDLE_UNLOAD_MS = 4 * 60_000L
 
         private val http by lazy {

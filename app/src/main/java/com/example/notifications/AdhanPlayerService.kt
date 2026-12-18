@@ -45,6 +45,7 @@ class AdhanPlayerService : Service() {
     private var isFajr = false
     private var targetVolume = 1f
     private var fadeStep = 0
+    private var restoreAlarmVolume: Int? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -82,6 +83,14 @@ class AdhanPlayerService : Service() {
             return START_NOT_STICKY
         }
         targetVolume = (settings.adhanVolume.coerceIn(30, 100)) / 100f
+        // The adhan plays on the alarm stream; if that stream is at zero nothing would be heard.
+        if (audio != null) {
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            if (audio.getStreamVolume(AudioManager.STREAM_ALARM) == 0 && max > 0) {
+                restoreAlarmVolume = 0
+                runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, (max * 0.6f).toInt().coerceAtLeast(1), 0) }
+            }
+        }
         play(resolveSound(this, settings, isFajr), settings.adhanFadeIn)
         val limit = if (settings.adhanTakbeerOnly) TAKBEER_MS else 6 * 60_000L
         if (settings.adhanTakbeerOnly) handler.postDelayed({ fadeOutAndFinish() }, limit) else handler.postDelayed({ finish(showDua = true) }, limit)
@@ -165,6 +174,8 @@ class AdhanPlayerService : Service() {
             focusRequest?.let { getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
         }
         _state.value = _state.value?.copy(playing = false)
+        restoreAlarmVolume?.let { v -> runCatching { getSystemService(AudioManager::class.java)?.setStreamVolume(AudioManager.STREAM_ALARM, v, 0) } }
+        restoreAlarmVolume = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         if (showDua && title.isNotBlank()) postFinalNotification(this, title, body)
         stopSelf()

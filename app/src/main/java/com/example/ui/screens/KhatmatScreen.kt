@@ -85,6 +85,7 @@ fun KhatmatScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
     var certificateFor by remember { mutableStateOf<Khatmah?>(null) }
     val today = epochDayOf(System.currentTimeMillis())
     val active = list.filter { !it.isFinished }
+    val juzStartPages = remember { viewModel.juzStarts().map { it.page } }
     val finished = list.filter { it.isFinished }.sortedByDescending { it.finishedAt }
     val history = remember(list) { viewModel.khatmahHistory() }
 
@@ -119,7 +120,9 @@ fun KhatmatScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
                 onContinue = { viewModel.openPage(k.nextPage); onOpenMushaf() },
                 onAdvance = { viewModel.advanceKhatmah(k.id, it) },
                 onDelete = { viewModel.deleteKhatmah(k.id) },
-                onExtend = { viewModel.extendKhatmah(k.id, k.targetDay + 7) })
+                onExtend = { viewModel.extendKhatmah(k.id, k.targetDay + 7) },
+                juzStartPages = juzStartPages,
+                onOpenPage = { p -> viewModel.openPage(p); onOpenMushaf() })
         }
         item {
             NoorCard {
@@ -175,7 +178,8 @@ private fun StatBox(value: String, label: String, palette: NoorPalette) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onContinue: () -> Unit, onAdvance: (Int) -> Unit, onDelete: () -> Unit, onExtend: () -> Unit) {
+private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onContinue: () -> Unit, onAdvance: (Int) -> Unit, onDelete: () -> Unit, onExtend: () -> Unit, juzStartPages: List<Int>, onOpenPage: (Int) -> Unit) {
+    var showInsights by remember(k.id) { mutableStateOf(true) }
     val target = k.todayTarget(today)
     val doneToday = k.doneToday(today)
     val ahead = k.aheadBy(today)
@@ -219,7 +223,11 @@ private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onC
             OutlinedButton(onClick = { onAdvance(1) }) { Text("+ صفحة", color = palette.accent) }
             OutlinedButton(onClick = { onAdvance(20) }) { Text("+ جزء", color = palette.accent) }
             if (ahead < -20) TextButton(onClick = onExtend) { Text("مدّ الموعد أسبوع", color = palette.accent) }
+            TextButton(onClick = { showInsights = !showInsights }) {
+                Text(if (showInsights) "إخفاء خريطة الختمة" else "📊 خريطة الختمة والإحصاءات", color = palette.accent)
+            }
         }
+        if (showInsights) KhatmahInsights(k, today, palette, juzStartPages, onOpenPage)
     }
 }
 

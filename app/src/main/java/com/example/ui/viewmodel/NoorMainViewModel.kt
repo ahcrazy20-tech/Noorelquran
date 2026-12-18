@@ -1037,7 +1037,9 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun testSalawat() {
-        com.example.notifications.SalawatReminder.fire(app) {}
+        com.example.notifications.SalawatReminder.fire(app) {
+            com.example.notifications.SalawatReminder.lastIssue?.let { _statusBannerMessage.value = it }
+        }
     }
 
     fun countSalawat(amount: Int = 1) {

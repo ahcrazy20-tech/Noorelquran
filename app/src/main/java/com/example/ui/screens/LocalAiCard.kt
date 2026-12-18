@@ -49,6 +49,7 @@ fun LocalAiCard(palette: NoorPalette, showSpeech: Boolean = true) {
     val engineState by local.engineState.collectAsState()
     val preferLocal by local.preferLocal.collectAsState()
     val useGpu by local.useGpu.collectAsState()
+    val blocked by local.blocked.collectAsState()
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -134,6 +135,24 @@ fun LocalAiCard(palette: NoorPalette, showSpeech: Boolean = true) {
                 }
             }
             is LocalAi.Status.Ready -> {
+                if (blocked) {
+                    Text(
+                        "⚠️ الموديل قفل التطبيق آخر مرة وهو بيتحمّل في الذاكرة، فوقّفته تلقائياً عشان التطبيق ما يقفلش تاني. " +
+                            "غالباً رامات الموبايل مش مكفّية الموديل وهو شغال مع باقي التطبيقات. المساعد هيستخدم Gemini/Grok بمفتاحك لحد ما تجرّب تاني.",
+                        color = palette.highlight,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        OutlinedButton(onClick = { local.unblock(); message = "اقفل التطبيقات التانية وبعدين اضغط «جرّبه»" }, modifier = Modifier.weight(1f)) {
+                            Text("جرّب تاني", color = palette.accent)
+                        }
+                        OutlinedButton(onClick = local::deleteModel, modifier = Modifier.weight(1f)) {
+                            Text("احذف الموديل", color = palette.textSecondary)
+                        }
+                    }
+                    return@NoorCard
+                }
                 Text(
                     "جاهز ✓ ${s.file.name.substringBefore(".litertlm")} • ${LocalAi.gb(s.file.length())} جيجا" +
                         when (engineState) {

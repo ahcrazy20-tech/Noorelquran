@@ -247,6 +247,19 @@ private fun healthItems(context: Context, requestPermission: () -> Unit): List<H
             }
         }
     }
+    val audio = context.getSystemService(android.media.AudioManager::class.java)
+    if (audio != null) {
+        val alarmVol = audio.getStreamVolume(android.media.AudioManager.STREAM_ALARM)
+        out += HealthItem(
+            "صوت المنبّه (اللي بيطلع عليه الأذان)", alarmVol > 0, "مسموع",
+            "صوت المنبّه على الصفر، الأذان مش هيتسمع", "علّيه"
+        ) {
+            val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM)
+            runCatching {
+                audio.setStreamVolume(android.media.AudioManager.STREAM_ALARM, (max * 0.7f).toInt().coerceAtLeast(1), android.media.AudioManager.FLAG_SHOW_UI)
+            }
+        }
+    }
     val blockedImportant = listOf(NoorAlert.ADHAN, NoorAlert.PRAYER, NoorAlert.ADHKAR, NoorAlert.SALAWAT)
         .filter { NoorNotifications.isChannelBlocked(context, it) }
     if (enabled) {
