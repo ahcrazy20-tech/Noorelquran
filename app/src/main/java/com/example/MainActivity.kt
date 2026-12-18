@@ -187,6 +187,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 overlay = null
             }
             launch.tab == "prayer" -> go(NoorDestination.PRAYER_ADHKAR.name)
+            launch.tab == "mushaf" -> go(NoorDestination.MUSHAF.name)
             launch.tab == "briefing" -> { go(NoorDestination.PRAYER_ADHKAR.name); viewModel.playMorningBriefing() }
             launch.tab == "voice" -> showVoice = true
             launch.tab in OVERLAYS -> overlay = launch.tab

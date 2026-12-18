@@ -189,6 +189,7 @@ fun SettingsScreen(viewModel: NoorMainViewModel) {
         }
 
         // ---------- Notifications ----------
+        item { NotificationCenterCard(viewModel, palette) }
         item {
             NoorCard {
                 SectionHeader(title = "التنبيهات", icon = Icons.Default.NotificationsActive)

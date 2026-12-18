@@ -82,7 +82,7 @@ object SalawatReminder {
         am.cancel(pi)
         val s = AlertSettingsStore.get(app).current
         if (!s.salawatEnabled) return
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextTime(s), pi)
+        AdhanScheduler.setAlarm(app, am, nextTime(s), pi)
     }
 
     private fun dayKey(): String {
@@ -107,35 +107,52 @@ object SalawatReminder {
         val audio = context.getSystemService(AudioManager::class.java)
         val ringerNormal = audio == null || audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
         val inCall = audio?.mode == AudioManager.MODE_IN_CALL || audio?.mode == AudioManager.MODE_IN_COMMUNICATION
-        if (!ringerNormal || inCall) return onDone()
+        if (!ringerNormal || inCall || AdhanPlayerService.isPlaying) return onDone()
+        // A recitation is playing: don't talk over the Qari unless the user wants it.
+        val reciting = runCatching { com.example.playback.QuranPlayer.get(context).isPlaying.value }.getOrDefault(false)
+        if (reciting && s.salawatQuietDuringRecitation) return onDone()
+        val volume = s.salawatVolume.coerceIn(20, 100) / 100f
+        val release = duckOthers(context)
+        val done = { release(); onDone() }
         when (s.salawatVoice) {
-            SalawatVoice.SILENT -> onDone()
-            SalawatVoice.CUSTOM -> playClip(context, s.salawatCustomUri?.let(Uri::parse), onDone) { speak(context, phrase.spoken, onDone) }
-            SalawatVoice.SPOKEN -> speak(context, phrase.spoken, onDone)
+            SalawatVoice.SILENT -> done()
+            SalawatVoice.CUSTOM -> playClip(context, s.salawatCustomUri?.let(Uri::parse), volume, done) { speak(context, phrase.spoken, volume, done) }
+            SalawatVoice.SPOKEN -> speak(context, phrase.spoken, volume, done)
         }
     }
 
     private fun notify(context: Context, phrase: SalawatPhrase, virtue: String, friday: Boolean) {
-        NoorNotifications.ensureChannels(context)
-        if (!NoorNotifications.canPost(context)) return
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?: Intent().setClassName(context, "com.example.MainActivity")
         val done = PendingIntent.getBroadcast(
             context, REQUEST_CODE + 1, Intent(context, SalawatReceiver::class.java).setAction(ACTION_DONE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val count = todayCount(context)
-        val n = NotificationCompat.Builder(context, NoorNotifications.CHANNEL_SALAWAT)
-            .setSmallIcon(R.drawable.ic_stat_noor)
-            .setColor(0xFF2CE5B5.toInt())
-            .setContentTitle(if (friday) "🌙 جمعة مباركة — أكثِر من الصلاة على النبي ﷺ" else phrase.display)
-            .setContentText(virtue)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("${phrase.display}\n\n$virtue\n\nصلّيت اليوم: $count"))
-            .setContentIntent(PendingIntent.getActivity(context, REQUEST_CODE + 2, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            .addAction(0, "صلّيتُ عليه ﷺ", done)
-            .setAutoCancel(true)
+        NoorNotifications.post(
+            context, NOTIFICATION_ID, NoorAlert.SALAWAT,
+            if (friday) "🌙 جمعة مباركة — أكثِر من الصلاة على النبي ﷺ" else phrase.display,
+            "${phrase.display}\n\n$virtue\n\nصلّيت اليوم: $count"
+        ) {
+            setContentText(virtue)
+            setOnlyAlertOnce(false)
+            addAction(0, "صلّيتُ عليه ﷺ", done)
+        }
+    }
+
+    /** Lowers other audio (e.g. a video) while the reminder speaks; returns the function that restores it. */
+    private fun duckOthers(context: Context): () -> Unit {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return {}
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return {}
+        val req = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(speechAttributes)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }
+        runCatching { audio.requestAudioFocus(req) }
+        var released = false
+        return {
+            if (!released) {
+                released = true
+                runCatching { audio.abandonAudioFocusRequest(req) }
+            }
+        }
     }
 
     private val speechAttributes: AudioAttributes by lazy {
@@ -145,7 +162,9 @@ object SalawatReminder {
             .build()
     }
 
-    fun speak(context: Context, text: String, onDone: () -> Unit) {
+    fun speak(context: Context, text: String, onDone: () -> Unit) = speak(context, text, 1f, onDone)
+
+    fun speak(context: Context, text: String, volume: Float, onDone: () -> Unit) {
         val main = Handler(Looper.getMainLooper())
         var tts: TextToSpeech? = null
         var finished = false
@@ -173,11 +192,12 @@ object SalawatReminder {
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) { main.post { finish() } }
             })
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "salawat")
+            val params = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0.1f, 1f)) }
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "salawat")
         }
     }
 
-    private fun playClip(context: Context, uri: Uri?, onDone: () -> Unit, fallback: () -> Unit) {
+    private fun playClip(context: Context, uri: Uri?, volume: Float, onDone: () -> Unit, fallback: () -> Unit) {
         if (uri == null) return fallback()
         val main = Handler(Looper.getMainLooper())
         var done = false
@@ -197,6 +217,7 @@ object SalawatReminder {
                 setOnCompletionListener { finish() }
                 setOnErrorListener { _, _, _ -> finish(); true }
                 prepare()
+                setVolume(volume, volume)
                 start()
             }
             main.postDelayed({ finish() }, 9_000L)
@@ -213,6 +234,7 @@ class SalawatReceiver : BroadcastReceiver() {
             SalawatReminder.ACTION_DONE -> {
                 SalawatReminder.addToToday(context)
                 NotificationManagerCompat.from(context).cancel(7400)
+                android.widget.Toast.makeText(context, "صلّى الله عليه وسلم ✨ — ${SalawatReminder.todayCount(context)} اليوم", android.widget.Toast.LENGTH_SHORT).show()
             }
             else -> {
                 val pending = goAsync()

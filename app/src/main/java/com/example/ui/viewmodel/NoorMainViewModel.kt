@@ -457,6 +457,15 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         player.play(audioFor(verses), start, s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value)
     }
 
+    /** Plays a whole page [loops] times in a row (listen-and-repeat for memorising the page). */
+    fun playPageLoop(page: Int, loops: Int) {
+        val verses = store.page(page)
+        if (verses.isEmpty()) return
+        val s = prefs.current
+        player.play(audioFor(verses), 0, 1, s.playbackSpeed, false, loops)
+        _statusBannerMessage.value = "الصفحة ${page} هتتكرر ${loops} مرات — ردّد مع الشيخ"
+    }
+
     // ---- Listening tools: sleep timer, A-B range repeat, whole-juz download ----
 
     val sleepAt: StateFlow<Long?> = player.sleepAt

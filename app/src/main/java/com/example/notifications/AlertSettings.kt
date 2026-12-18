@@ -39,7 +39,19 @@ data class AlertSettings(
     /** Daily spoken morning briefing (ayah, dhikr, today's wird). */
     val briefingEnabled: Boolean = true,
     val briefingHour: Int = 7,
-    val briefingMinute: Int = 0
+    val briefingMinute: Int = 0,
+    /** Show the adhan screen over the lock screen while the adhan plays. */
+    val adhanFullScreen: Boolean = true,
+    /** Start the adhan softly and raise it over a few seconds. */
+    val adhanFadeIn: Boolean = true,
+    /** Adhan loudness, 30‥100 % of the alarm volume. */
+    val adhanVolume: Int = 100,
+    /** Play only the opening takbeer (about 25 seconds) instead of the whole adhan. */
+    val adhanTakbeerOnly: Boolean = false,
+    /** Loudness of the spoken salawat reminder, 20‥100 %. */
+    val salawatVolume: Int = 80,
+    /** Don't speak the salawat reminder while a recitation is playing (the notification still shows). */
+    val salawatQuietDuringRecitation: Boolean = true
 ) {
     companion object {
         const val SOUND_SYSTEM = "system"
@@ -79,6 +91,12 @@ class AlertSettingsStore private constructor(context: Context) {
             putBoolean("briefing", next.briefingEnabled)
             putInt("briefing_h", next.briefingHour)
             putInt("briefing_m", next.briefingMinute)
+            putBoolean("adhan_fullscreen", next.adhanFullScreen)
+            putBoolean("adhan_fade", next.adhanFadeIn)
+            putInt("adhan_volume", next.adhanVolume)
+            putBoolean("adhan_takbeer", next.adhanTakbeerOnly)
+            putInt("salawat_volume", next.salawatVolume)
+            putBoolean("salawat_quiet_rec", next.salawatQuietDuringRecitation)
         }.apply()
     }
 
@@ -104,7 +122,13 @@ class AlertSettingsStore private constructor(context: Context) {
             suhoorMinutes = prefs.getInt("suhoor_min", d.suhoorMinutes),
             briefingEnabled = prefs.getBoolean("briefing", d.briefingEnabled),
             briefingHour = prefs.getInt("briefing_h", d.briefingHour),
-            briefingMinute = prefs.getInt("briefing_m", d.briefingMinute)
+            briefingMinute = prefs.getInt("briefing_m", d.briefingMinute),
+            adhanFullScreen = prefs.getBoolean("adhan_fullscreen", d.adhanFullScreen),
+            adhanFadeIn = prefs.getBoolean("adhan_fade", d.adhanFadeIn),
+            adhanVolume = prefs.getInt("adhan_volume", d.adhanVolume),
+            adhanTakbeerOnly = prefs.getBoolean("adhan_takbeer", d.adhanTakbeerOnly),
+            salawatVolume = prefs.getInt("salawat_volume", d.salawatVolume),
+            salawatQuietDuringRecitation = prefs.getBoolean("salawat_quiet_rec", d.salawatQuietDuringRecitation)
         )
     }
 

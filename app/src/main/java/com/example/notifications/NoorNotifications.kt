@@ -2,94 +2,339 @@ package com.example.notifications
 
 import android.Manifest
 import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.R
 
+/** The four sections the app's notifications are organised in (Android settings show them as groups). */
+enum class NoorGroup(val id: String, val arabicName: String, val description: String, val summaryId: Int) {
+    PRAYER("noor_group_prayer", "الصلاة والأذان", "الأذان ودخول الوقت وما قبله والإقامة", 9101),
+    REMINDERS("noor_group_reminders", "الأذكار والتذكيرات", "الأذكار والورد والصلاة على النبي ﷺ والصيام", 9102),
+    QURAN("noor_group_quran", "القرآن والتلاوة", "التلاوة الجارية والنشرة الصباحية", 9103),
+    APP("noor_group_app", "التطبيق", "التحديثات ورسائل التطبيق", 9104)
+}
+
+/**
+ * Every kind of notification the app shows, each in its own channel so the user can tune it from
+ * Android settings. Reminders that should pop up on the screen use high importance (heads-up).
+ */
+enum class NoorAlert(
+    val channelId: String,
+    val channelName: String,
+    val description: String,
+    val group: NoorGroup,
+    val importance: Int,
+    /** Play the default notification sound (false when the app plays its own audio). */
+    val sound: Boolean,
+    val vibration: LongArray?,
+    val category: String,
+    val color: Int,
+    /** Drawn in the round large icon. */
+    val glyph: String,
+    /** Tab of the app opened by a tap (see MainActivity), or null for the home screen. */
+    val openTab: String?,
+    /** Auto-dismiss after this many minutes (0 = stays). Keeps the shade tidy. */
+    val timeoutMinutes: Int,
+    /** Offer "remind me later" on the notification. */
+    val snoozable: Boolean = false
+) {
+    ADHAN(
+        "noor_v2_adhan", "صوت الأذان", "يظهر على الشاشة أثناء رفع الأذان مع زر الإيقاف",
+        NoorGroup.PRAYER, NotificationManager.IMPORTANCE_HIGH, false, longArrayOf(0, 300, 150, 300),
+        NotificationCompat.CATEGORY_ALARM, 0xFFD4AF37.toInt(), "🕌", "prayer", 0
+    ),
+    PRAYER(
+        "noor_v2_prayer", "دخول وقت الصلاة", "إشعار بارز عند دخول الوقت إذا لم يُرفع الأذان (الوضع الصامت أو أثناء مكالمة)",
+        NoorGroup.PRAYER, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 400, 200, 400),
+        NotificationCompat.CATEGORY_ALARM, 0xFFD4AF37.toInt(), "🕌", "prayer", 60
+    ),
+    PRE_PRAYER(
+        "noor_v2_pre_prayer", "قبل الأذان", "تنبيه قبل دخول الوقت بدقائق للاستعداد والوضوء",
+        NoorGroup.PRAYER, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 200, 120, 200),
+        NotificationCompat.CATEGORY_REMINDER, 0xFF3FA796.toInt(), "⏳", "prayer", 30
+    ),
+    IQAMA(
+        "noor_v2_iqama", "الإقامة", "تنبيه بموعد إقامة الصلاة بعد الأذان",
+        NoorGroup.PRAYER, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 250, 120, 250),
+        NotificationCompat.CATEGORY_REMINDER, 0xFF3FA796.toInt(), "🤲", "prayer", 20
+    ),
+    AFTER_ADHAN(
+        "noor_v2_after_adhan", "دعاء ما بعد الأذان", "يبقى بعد انتهاء الأذان بهدوء وبدون صوت",
+        NoorGroup.PRAYER, NotificationManager.IMPORTANCE_DEFAULT, false, null,
+        NotificationCompat.CATEGORY_REMINDER, 0xFFD4AF37.toInt(), "🤲", "prayer", 45
+    ),
+    ADHKAR(
+        "noor_v2_adhkar", "أذكار الصباح والمساء", "تذكير بأذكار الصباح بعد الفجر والمساء بعد العصر",
+        NoorGroup.REMINDERS, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 150, 100, 150),
+        NotificationCompat.CATEGORY_REMINDER, 0xFF2CA58D.toInt(), "📿", "prayer", 180, snoozable = true
+    ),
+    WIRD(
+        "noor_v2_wird", "الورد القرآني", "تذكير بوردك اليومي وختمتك",
+        NoorGroup.REMINDERS, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 150, 100, 150),
+        NotificationCompat.CATEGORY_REMINDER, 0xFF8E6CC9.toInt(), "📖", "mushaf", 0, snoozable = true
+    ),
+    SALAWAT(
+        "noor_v2_salawat", "الصلاة على النبي ﷺ", "تذكير دوري — الصوت يشغّله التطبيق نفسه حسب اختيارك",
+        NoorGroup.REMINDERS, NotificationManager.IMPORTANCE_HIGH, false, longArrayOf(0, 80),
+        NotificationCompat.CATEGORY_REMINDER, 0xFF2CE5B5.toInt(), "ﷺ", null, 30
+    ),
+    FASTING(
+        "noor_v2_fasting", "الصيام والسحور", "تذكير بصيام السنن مساء اليوم السابق، والسحور في رمضان",
+        NoorGroup.REMINDERS, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 200, 100, 200),
+        NotificationCompat.CATEGORY_REMINDER, 0xFFE0A84F.toInt(), "🌙", "prayer", 0
+    ),
+    BRIEFING(
+        "noor_v2_briefing", "النشرة الصباحية", "آية اليوم وذكر الصباح وورد ختمتك بالصوت",
+        NoorGroup.QURAN, NotificationManager.IMPORTANCE_DEFAULT, true, null,
+        NotificationCompat.CATEGORY_RECOMMENDATION, 0xFFF2B544.toInt(), "☀️", "briefing", 240
+    ),
+    PLAYBACK(
+        "noor_v2_playback", "التلاوة الجارية", "أزرار التحكم في التلاوة أثناء الاستماع",
+        NoorGroup.QURAN, NotificationManager.IMPORTANCE_LOW, false, null,
+        NotificationCompat.CATEGORY_TRANSPORT, 0xFFD4AF37.toInt(), "🎧", null, 0
+    ),
+    UPDATES(
+        "noor_v2_updates", "تحديثات التطبيق", "إشعار عند توفر نسخة جديدة من نور المرتل",
+        NoorGroup.APP, NotificationManager.IMPORTANCE_DEFAULT, true, null,
+        NotificationCompat.CATEGORY_RECOMMENDATION, 0xFFD4AF37.toInt(), "✨", "settings", 0
+    );
+
+    companion object {
+        fun byName(name: String?): NoorAlert? = entries.firstOrNull { it.name == name }
+    }
+}
+
 object NoorNotifications {
 
-    const val CHANNEL_PRAYER = "noor_prayer_adhan"
-    const val CHANNEL_ADHKAR = "noor_adhkar_alerts"
-    const val CHANNEL_QUIET = "noor_quiet_info"
-    const val CHANNEL_SALAWAT = "noor_salawat"
-    const val CHANNEL_UPDATES = "noor_updates"
+    /** Channel ids used before v2.6; removed so the settings page only lists the organised channels. */
+    private val LEGACY_CHANNELS = listOf(
+        "noor_prayer_adhan", "noor_adhkar_alerts", "noor_quiet_info", "noor_salawat", "noor_updates", "noor_adhan_playing"
+    )
+
+    @Volatile private var channelsReady = false
 
     fun ensureChannels(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || channelsReady) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_PRAYER, "الأذان ومواقيت الصلاة", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "تنبيه عند دخول وقت كل صلاة"
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 400, 200, 400)
-            }
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ADHKAR, "الأذكار والورد اليومي", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "تذكير بأذكار الصباح والمساء وورد الختمة"
-            }
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_QUIET, "دعاء ما بعد الأذان", NotificationManager.IMPORTANCE_LOW).apply {
-                setSound(null, null)
-            }
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_SALAWAT, "الصلاة على النبي ﷺ", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "تذكير دوري بالصلاة على النبي ﷺ (الصوت يشغّله التطبيق نفسه)"
-                setSound(null, null)
-                enableVibration(false)
-            }
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_UPDATES, "تحديثات التطبيق", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "إشعار عند توفر نسخة جديدة من نور المرتل"
-            }
-        )
+        NoorGroup.entries.forEach { g ->
+            manager.createNotificationChannelGroup(
+                NotificationChannelGroup(g.id, g.arabicName).apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) description = g.description
+                }
+            )
+        }
+        val soundAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        NoorAlert.entries.forEach { a ->
+            manager.createNotificationChannel(
+                NotificationChannel(a.channelId, a.channelName, a.importance).apply {
+                    description = a.description
+                    group = a.group.id
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                    if (a.sound) setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), soundAttrs)
+                    else setSound(null, null)
+                    if (a.vibration != null) {
+                        enableVibration(true)
+                        vibrationPattern = a.vibration
+                    } else {
+                        enableVibration(false)
+                    }
+                    enableLights(a.group == NoorGroup.PRAYER)
+                    lightColor = a.color
+                    setShowBadge(a != NoorAlert.PLAYBACK)
+                }
+            )
+        }
+        LEGACY_CHANNELS.forEach { runCatching { manager.deleteNotificationChannel(it) } }
+        channelsReady = true
     }
 
     fun canPost(context: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    fun post(context: Context, id: Int, title: String, body: String, isPrayer: Boolean, openTab: String? = null): Boolean {
+    /** True when the user turned this kind of notification off in Android settings. */
+    fun isChannelBlocked(context: Context, alert: NoorAlert): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         ensureChannels(context)
-        if (!canPost(context)) return false
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        val ch = nm.getNotificationChannel(alert.channelId) ?: return false
+        if (ch.importance == NotificationManager.IMPORTANCE_NONE) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val g = ch.group?.let { nm.getNotificationChannelGroup(it) }
+            if (g?.isBlocked == true) return true
+        }
+        return false
+    }
+
+    /** True when this channel can still pop up on the screen (the user may have lowered it). */
+    fun popsUp(context: Context, alert: NoorAlert): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return true
+        val ch = nm.getNotificationChannel(alert.channelId) ?: return true
+        return ch.importance >= NotificationManager.IMPORTANCE_HIGH
+    }
+
+    fun launchIntent(context: Context, requestCode: Int, openTab: String?): PendingIntent {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?: Intent().setClassName(context, "com.example.MainActivity")
         if (openTab != null) {
             launch.putExtra(com.example.widget.NoorWidgets.EXTRA_OPEN_TAB, openTab)
-            launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        val contentIntent = PendingIntent.getActivity(
-            context,
-            id,
-            launch,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val notification = NotificationCompat.Builder(context, if (isPrayer) CHANNEL_PRAYER else CHANNEL_ADHKAR)
+        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(context, requestCode, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private val iconCache = HashMap<NoorAlert, Bitmap>()
+
+    /** A round, coloured large icon with the alert's symbol, so each kind is recognisable at a glance. */
+    fun largeIcon(context: Context, alert: NoorAlert): Bitmap? = synchronized(iconCache) {
+        iconCache[alert] ?: runCatching {
+            val size = (64 * context.resources.displayMetrics.density).toInt().coerceIn(96, 256)
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val r = size / 2f
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(r * 0.7f, r * 0.6f, r * 1.3f, lighten(alert.color), darken(alert.color), Shader.TileMode.CLAMP)
+            }
+            c.drawCircle(r, r, r, fill)
+            val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = size * 0.04f
+                color = 0x66FFFFFF
+            }
+            c.drawCircle(r, r, r - ring.strokeWidth, ring)
+            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.CENTER
+                textSize = size * (if (alert.glyph.length > 1 && alert.glyph[0].isSurrogate()) 0.46f else 0.5f)
+                color = 0xFFFFFFFF.toInt()
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val y = r - (text.descent() + text.ascent()) / 2f
+            c.drawText(alert.glyph, r, y, text)
+            bmp
+        }.getOrNull()?.also { iconCache[alert] = it }
+    }
+
+    private fun lighten(c: Int): Int = blend(c, 0xFFFFFFFF.toInt(), 0.25f)
+    private fun darken(c: Int): Int = blend(c, 0xFF000000.toInt(), 0.35f)
+    private fun blend(a: Int, b: Int, t: Float): Int {
+        fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - t) + ((b shr shift) and 0xFF) * t).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
+    /** The common look of every notification of the app. */
+    fun builder(context: Context, alert: NoorAlert, title: String, body: String, requestCode: Int): NotificationCompat.Builder {
+        ensureChannels(context)
+        return NotificationCompat.Builder(context, alert.channelId)
             .setSmallIcon(R.drawable.ic_stat_noor)
-            .setColor(0xFFD4AF37.toInt())
+            .setLargeIcon(largeIcon(context, alert))
+            .setColor(alert.color)
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(if (isPrayer) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(if (isPrayer) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
-            .setContentIntent(contentIntent)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body).setSummaryText(alert.group.arabicName))
+            .setSubText(alert.channelName)
+            .setPriority(
+                when {
+                    alert.importance >= NotificationManager.IMPORTANCE_HIGH -> NotificationCompat.PRIORITY_HIGH
+                    alert.importance <= NotificationManager.IMPORTANCE_LOW -> NotificationCompat.PRIORITY_LOW
+                    else -> NotificationCompat.PRIORITY_DEFAULT
+                }
+            )
+            .setCategory(alert.category)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setShowWhen(true)
+            .setWhen(System.currentTimeMillis())
+            .setContentIntent(launchIntent(context, requestCode, alert.openTab))
             .setAutoCancel(true)
-            .build()
+            .apply {
+                if (alert.timeoutMinutes > 0) setTimeoutAfter(alert.timeoutMinutes * 60_000L)
+                if (!alert.sound) setSilent(alert.vibration == null)
+            }
+    }
+
+    /**
+     * Posts one reminder in its channel and keeps it inside its group, with a "later" action for
+     * reminders that can wait. Returns false if notifications are not allowed.
+     */
+    fun post(
+        context: Context,
+        id: Int,
+        alert: NoorAlert,
+        title: String,
+        body: String,
+        timeoutMinutes: Int? = null,
+        configure: (NotificationCompat.Builder.() -> Unit)? = null
+    ): Boolean {
+        ensureChannels(context)
+        if (!canPost(context)) return false
+        val b = builder(context, alert, title, body, id)
+            .setGroup(alert.group.id)
+        if (timeoutMinutes != null && timeoutMinutes > 0) b.setTimeoutAfter(timeoutMinutes * 60_000L)
+        if (alert.openTab != null) {
+            val label = when (alert.openTab) {
+                "mushaf" -> "افتح المصحف"
+                "prayer" -> if (alert == NoorAlert.ADHKAR) "افتح الأذكار" else "مواقيت الصلاة"
+                "briefing" -> "استمع الآن"
+                "settings" -> "افتح التحديث"
+                else -> null
+            }
+            if (label != null) b.addAction(0, label, launchIntent(context, id + 50_000, alert.openTab))
+        }
+        if (alert.snoozable) {
+            b.addAction(0, "ذكّرني بعد ٣٠ د", AdhanScheduler.snoozeIntent(context, id, alert, title, body, 30))
+        }
+        configure?.invoke(b)
         return try {
-            NotificationManagerCompat.from(context).notify(id, notification)
+            val nm = NotificationManagerCompat.from(context)
+            nm.notify(id, b.build())
+            postGroupSummary(context, alert)
             true
         } catch (e: SecurityException) {
             false
         }
     }
+
+    /** A silent summary so reminders of one section are stacked together instead of flooding the shade. */
+    private fun postGroupSummary(context: Context, alert: NoorAlert) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val g = alert.group
+        val summary = NotificationCompat.Builder(context, alert.channelId)
+            .setSmallIcon(R.drawable.ic_stat_noor)
+            .setColor(alert.color)
+            .setContentTitle(g.arabicName)
+            .setContentText("نور المرتل")
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText(g.arabicName))
+            .setGroup(g.id)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setContentIntent(launchIntent(context, g.summaryId, alert.openTab))
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(g.summaryId, summary) }
+    }
+
+    /** Backwards-compatible helper used by older call sites. */
+    fun post(context: Context, id: Int, title: String, body: String, isPrayer: Boolean, openTab: String? = null): Boolean =
+        post(context, id, if (isPrayer) NoorAlert.PRAYER else if (openTab == "briefing") NoorAlert.BRIEFING else NoorAlert.ADHKAR, title, body)
 }
