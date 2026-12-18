@@ -1,0 +1,24 @@
+name: tmp mushaf shots
+on:
+  push:
+    branches: [ "claude/project-thread-b9nmr0" ]
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { java-version: '17', distribution: 'temurin' }
+      - uses: gradle/actions/setup-gradle@v3
+      - run: gradle testDebugUnitTest --tests "com.example.shots.MushafShots" || gradle testDebugUnitTest --tests "com.example.shots.MushafShots"
+      - run: |
+          pip install pillow >/dev/null
+          python3 - <<'PY'
+          from PIL import Image
+          import base64, io
+          for n in ["p003_day_playing","p050_emerald","p604_day_hifz"]:
+              im = Image.open(f"app/build/mushaf-shots/{n}.png").convert("RGB")
+              im = im.resize((im.width//2, im.height//2))
+              b = io.BytesIO(); im.save(b, "JPEG", quality=72)
+              print("SHOT", n, base64.b64encode(b.getvalue()).decode())
+          PY
