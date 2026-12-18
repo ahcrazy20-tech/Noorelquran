@@ -9,6 +9,10 @@ import android.os.StatFs
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.InputData
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.SessionConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
@@ -345,7 +349,13 @@ class LocalAi private constructor(context: Context) {
                     Log.w(TAG, "local model gave a stock English reply, retrying with a short prompt")
                     onText("")
                     val retry = runOnce(eng, shortPrompt(system, prompt), temperature, onText)
-                    if (retry.isNotBlank() && !looksLikeStockEnglish(retry)) retry else first
+                    if (retry.isNotBlank() && !looksLikeStockEnglish(retry)) retry
+                    else {
+                        // Last try: bypass the bundled chat template and write Qwen's ChatML ourselves.
+                        val raw = runCatching { runChatMl(eng, system, prompt, temperature) }
+                            .onFailure { Log.w(TAG, "raw ChatML attempt failed", it) }.getOrDefault("")
+                        if (raw.isNotBlank() && !looksLikeStockEnglish(raw)) raw.also(onText) else first
+                    }
                 } else first
             }
         } finally {
@@ -369,12 +379,64 @@ class LocalAi private constructor(context: Context) {
             }
         }
 
+    private suspend fun runChatMl(eng: Engine, system: String, prompt: String, temperature: Double): String =
+        withContext(Dispatchers.IO) {
+            val text = "<|im_start|>system\n" + system.trim().take(MAX_SYSTEM_CHARS) + "\nأجب باللغة العربية.<|im_end|>\n" +
+                "<|im_start|>user\n" + prompt.trim().takeLast(MAX_PROMPT_CHARS) + "<|im_end|>\n<|im_start|>assistant\n"
+            eng.createSession(SessionConfig(samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature))).use { ss ->
+                cleanOutput(ss.generateContent(listOf(InputData.Text(text))))
+            }
+        }
+
     suspend fun generateJson(system: String, prompt: String): JSONObject {
         val text = generate(system + "\nأجب بكائن JSON صالح فقط بدون أي شرح قبله أو بعده.", prompt, temperature = 0.2)
-        return AiClient.parseJsonLoosely(text) ?: throw IllegalStateException("الموديل المحلي لم يرجع JSON صالح")
+        return AiClient.parseJsonLoosely(text)
+            ?: throw IllegalStateException("الموديل المحلي لم يرجع JSON صالح. رده كان: «${text.trim().take(160)}»")
     }
 
     private val generationLock = Mutex()
+
+    /**
+     * Runs a few tiny probes and reports exactly what the model sees and says, so a wrong answer
+     * on a user's phone can be traced (template, Arabic tokens, or the conversation layer).
+     */
+    @OptIn(ExperimentalApi::class)
+    suspend fun diagnose(): String {
+        idleJob?.cancel()
+        val eng = engine()
+        val out = StringBuilder()
+        fun line(label: String, value: () -> String) {
+            val v = runCatching(value).getOrElse { "خطأ: ${it.javaClass.simpleName}: ${it.message}" }
+            out.append("■ ").append(label).append(":\n").append(v.replace("\n", "⏎").take(400)).append("\n\n")
+        }
+        val sampler = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0)
+        try {
+            generationLock.withLock {
+                withContext(Dispatchers.IO) {
+                    out.append("الموديل: ").append(modelFile()?.name).append(" • GPU: ").append(_useGpu.value).append("\n\n")
+                    eng.createConversation(ConversationConfig(samplerConfig = sampler)).use { c ->
+                        line("القالب (preface)") { c.renderPrefaceIntoString() }
+                        line("القالب (رسالة)") { c.renderMessageIntoString(Message.user("مرحبا")) }
+                    }
+                    fun conv(text: String): String = eng.createConversation(ConversationConfig(samplerConfig = sampler)).use { c ->
+                        c.sendMessage(text).toString()
+                    }
+                    line("محادثة بالإنجليزي") { conv("Reply with exactly one word: hello") }
+                    line("محادثة بالعربي") { conv("اكتب كلمة واحدة فقط: السلام عليكم") }
+                    fun raw(text: String): String = eng.createSession(SessionConfig(samplerConfig = sampler)).use { ss ->
+                        ss.generateContent(listOf(InputData.Text(text)))
+                    }
+                    line("جلسة خام بالعربي") { raw("اكتب كلمة واحدة فقط: السلام عليكم") }
+                    line("جلسة خام بقالب ChatML") {
+                        raw("<|im_start|>user\nاكتب كلمة واحدة فقط: السلام عليكم<|im_end|>\n<|im_start|>assistant\n")
+                    }
+                }
+            }
+        } finally {
+            scheduleIdleUnload()
+        }
+        return out.toString().trim()
+    }
 
     /** One user turn: instructions first, then the request, kept inside the model's small context. */
     private fun buildPrompt(system: String, prompt: String): String {

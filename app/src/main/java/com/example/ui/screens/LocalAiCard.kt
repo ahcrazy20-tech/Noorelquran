@@ -53,6 +53,7 @@ fun LocalAiCard(palette: NoorPalette, showSpeech: Boolean = true) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var diagnosis by remember { mutableStateOf<String?>(null) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             message = "جارٍ نسخ الملف…"
@@ -190,10 +191,41 @@ fun LocalAiCard(palette: NoorPalette, showSpeech: Boolean = true) {
                         Text("احذف الموديل", color = palette.textSecondary)
                     }
                 }
+                OutlinedButton(
+                    onClick = {
+                        testing = true
+                        diagnosis = null
+                        message = "جارٍ التشخيص… ممكن ياخد دقيقة"
+                        scope.launch {
+                            val report = runCatching { local.diagnose() }.getOrElse { "فشل التشخيص: ${it.message}" }
+                            diagnosis = report
+                            message = null
+                            testing = false
+                        }
+                    },
+                    enabled = !testing,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                ) {
+                    Text("🩺 تشخيص الموديل (لو الردود غلط)", color = palette.accent)
+                }
             }
         }
         message?.let {
             Text(it, color = palette.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        }
+        diagnosis?.let { report ->
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(report, color = palette.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            }
+            OutlinedButton(
+                onClick = {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, "تشخيص الموديل المحلي - نور المرتل\n\n$report")
+                    context.startActivity(android.content.Intent.createChooser(send, "مشاركة التشخيص"))
+                },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+            ) { Text("مشاركة التشخيص", color = palette.accent) }
         }
 
         if (showSpeech) {
