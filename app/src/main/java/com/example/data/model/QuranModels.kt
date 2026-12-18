@@ -30,8 +30,13 @@ data class ReciterInfo(
     val style: String,
     val country: String,
     val surahAudioBaseUrl: String,
-    val ayahAudioBaseUrl: String
-)
+    /** Per-ayah files; empty for reciters that only have full-surah recordings. */
+    val ayahAudioBaseUrl: String,
+    /** Quran.com audio id: full-surah recording with ayah and word timings (continuous playback). */
+    val qdcId: Int? = null
+) {
+    val hasAyahFiles: Boolean get() = ayahAudioBaseUrl.isNotBlank()
+}
 
 data class DownloadedSurahAudio(
     val reciterId: String,

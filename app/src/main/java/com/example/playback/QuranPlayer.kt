@@ -10,6 +10,17 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.media3.common.C
+import com.example.data.remote.RecitationTimings
+import com.example.data.remote.SurahTimings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,15 +34,31 @@ data class AyahAudio(
     val surahNameArabic: String,
     val reciterNameArabic: String,
     val url: String,
-    val localFile: File?
+    val localFile: File?,
+    /** Quran.com recording id when the reciter has a continuous full-surah recording. */
+    val qdcId: Int? = null,
+    /** Downloaded full-surah recording, when present. */
+    val surahFile: File? = null
 )
 
 data class NowPlaying(val surah: Int, val ayah: Int)
 
+/** The word being recited right now (1-based within its ayah); only known in continuous mode. */
+data class NowWord(val surah: Int, val ayah: Int, val word: Int)
+
+/** Position inside the current surah recording, for the seek bar. */
+data class PlayClock(val surah: Int, val positionMs: Long, val durationMs: Long, val continuous: Boolean)
+
+/** One media item cut out of a full-surah recording. */
+private class Clip(val surah: Int, val startMs: Long, val endMs: Long?, val timings: SurahTimings)
+
 /**
- * App-wide controller of the background playback service. Plays a surah as a gapless playlist of
- * ayahs, so the current ayah is always known and highlighted, and supports repeat-each-ayah,
- * speed control and "shadowing" (pause after every ayah so the user repeats it).
+ * App-wide controller of the background playback service.
+ *
+ * Continuous mode (default when the reciter has one): the sheikh's full-surah recording is played
+ * as recorded, so there is no cut between ayat, and Quran.com's timings tell which ayah and which
+ * word is being recited. Ranges, repeat-each-ayah and shadowing are clips of that same recording.
+ * Otherwise (or offline without the surah) it falls back to a playlist of per-ayah files.
  */
 class QuranPlayer private constructor(private val appContext: Context) {
 
@@ -83,6 +110,61 @@ class QuranPlayer private constructor(private val appContext: Context) {
         handler.postDelayed(fadeRunnable, (total - FADE_STEPS * 1000L).coerceAtLeast(0L))
     }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var prepareJob: Job? = null
+    private val prefs = appContext.getSharedPreferences("noor_player", Context.MODE_PRIVATE)
+
+    /** Play the full-surah recording (no cuts between ayat) when the reciter has one. */
+    private val _continuous = MutableStateFlow(prefs.getBoolean("continuous", true))
+    val continuous: StateFlow<Boolean> = _continuous.asStateFlow()
+    fun setContinuous(enabled: Boolean) {
+        _continuous.value = enabled
+        prefs.edit().putBoolean("continuous", enabled).apply()
+    }
+
+    private val _nowWord = MutableStateFlow<NowWord?>(null)
+    val nowWord: StateFlow<NowWord?> = _nowWord.asStateFlow()
+
+    private val _clock = MutableStateFlow<PlayClock?>(null)
+    val clock: StateFlow<PlayClock?> = _clock.asStateFlow()
+
+    /** True when the current queue is cut from full-surah recordings. */
+    private val _isContinuous = MutableStateFlow(false)
+    val isContinuous: StateFlow<Boolean> = _isContinuous.asStateFlow()
+
+    private var clips: List<Clip> = emptyList()
+    /** The last continuous request, to fall back to ayah files if the recording can't be played. */
+    private class PlayRequest(val items: List<AyahAudio>, val repeatEach: Int, val speed: Float, val shadowing: Boolean, val loops: Int)
+    private var lastRequest: PlayRequest? = null
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            tick()
+            if ((controller?.mediaItemCount ?: 0) > 0) handler.postDelayed(this, if (_isPlaying.value) TICK_MS else 400L)
+        }
+    }
+
+    private fun tick() {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) { _clock.value = null; return }
+        val idx = c.currentMediaItemIndex
+        val pos = c.currentPosition.coerceAtLeast(0)
+        val clip = if (_isContinuous.value) clips.getOrNull(idx) else null
+        if (clip != null) {
+            val abs = clip.startMs + pos
+            val v = clip.timings.verseAt(abs) ?: return
+            val np = NowPlaying(clip.surah, v.ayah)
+            if (_nowPlaying.value != np) _nowPlaying.value = np
+            val w = NowWord(clip.surah, v.ayah, v.wordAt(abs))
+            if (_nowWord.value != w) _nowWord.value = w
+            _clock.value = PlayClock(clip.surah, abs, clip.timings.durationMs, true)
+        } else {
+            val np = _nowPlaying.value ?: return
+            val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+            _clock.value = PlayClock(np.surah, pos, dur, false)
+        }
+    }
+
     private val _errors = MutableStateFlow<String?>(null)
     val errors: StateFlow<String?> = _errors.asStateFlow()
 
@@ -93,7 +175,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            _nowPlaying.value = mediaItem?.let { parseId(it.mediaId) }
+            if (_isContinuous.value) tick() else _nowPlaying.value = mediaItem?.let { parseId(it.mediaId) }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -105,13 +187,28 @@ class QuranPlayer private constructor(private val appContext: Context) {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 _nowPlaying.value = null
+                _nowWord.value = null
+                _clock.value = null
                 _awaitingRepeat.value = false
+                _finished.tryEmit(Unit)
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // The continuous recording couldn't be streamed: carry on with the per-ayah files.
+            val retry = lastRequest
+            if (_isContinuous.value && retry != null) {
+                lastRequest = null
+                val here = _nowPlaying.value
+                val idx = retry.items.indexOfFirst { here != null && it.surah == here.surah && it.ayah == here.ayah }.coerceAtLeast(0)
+                forceAyahFiles = true
+                play(retry.items, idx, retry.repeatEach, retry.speed, retry.shadowing, retry.loops)
+                forceAyahFiles = false
+                return
+            }
             _errors.value = "تعذر تشغيل التلاوة — تأكد من الاتصال بالإنترنت أو حمّل السورة للاستماع بدونه"
             _nowPlaying.value = null
+            _nowWord.value = null
         }
     }
 
@@ -139,6 +236,12 @@ class QuranPlayer private constructor(private val appContext: Context) {
         }, ContextCompat.getMainExecutor(appContext))
     }
 
+    private var forceAyahFiles = false
+
+    private val _finished = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Emits when a queue plays to its end (not when stopped). */
+    val finished: kotlinx.coroutines.flow.SharedFlow<Unit> = _finished
+
     fun play(
         items: List<AyahAudio>,
         startIndex: Int = 0,
@@ -151,6 +254,45 @@ class QuranPlayer private constructor(private val appContext: Context) {
         _errors.value = null
         _awaitingRepeat.value = false
         PlaybackBridge.pauseAtEndOfEachAyah = shadowing
+        val start = startIndex.coerceIn(0, items.lastIndex)
+        _nowPlaying.value = NowPlaying(items[start].surah, items[start].ayah)
+        _nowWord.value = null
+        prepareJob?.cancel()
+        val useContinuous = !forceAyahFiles && _continuous.value && items.all { it.qdcId != null }
+        val canUseFiles = items.all { it.url.isNotBlank() || it.localFile?.exists() == true }
+        if (!useContinuous) {
+            if (!canUseFiles) {
+                _errors.value = "التلاوة دي محتاجة إنترنت أول مرة أو تحميل السورة"
+                _nowPlaying.value = null
+                return
+            }
+            playAyahFiles(items, start, repeatEach, speed, loops)
+            return
+        }
+        prepareJob = scope.launch {
+            val qdc = items.first().qdcId!!
+            val surahs = items.map { it.surah }.distinct()
+            val timings = withTimeoutOrNull(12_000) {
+                surahs.map { s -> async { RecitationTimings.get(appContext, qdc, s) } }.awaitAll()
+            }
+            if (timings == null || timings.any { it == null }) {
+                if (canUseFiles) playAyahFiles(items, start, repeatEach, speed, loops)
+                else {
+                    _errors.value = "تعذر الوصول لتلاوة السورة — تأكد من الإنترنت أو حمّل السورة"
+                    _nowPlaying.value = null
+                }
+                return@launch
+            }
+            val bySurah = surahs.zip(timings.map { it!! }).toMap()
+            lastRequest = if (canUseFiles) PlayRequest(items, repeatEach, speed, shadowing, loops) else null
+            playClips(items, start, repeatEach, speed, shadowing, loops, bySurah)
+        }
+    }
+
+    private fun playAyahFiles(items: List<AyahAudio>, startIndex: Int, repeatEach: Int, speed: Float, loops: Int) {
+        _isContinuous.value = false
+        clips = emptyList()
+        lastRequest = null
         val repeats = repeatEach.coerceIn(1, 10)
         val loopCount = loops.coerceIn(1, 50)
         val mediaItems = ArrayList<MediaItem>(items.size * repeats * loopCount)
@@ -164,24 +306,148 @@ class QuranPlayer private constructor(private val appContext: Context) {
                     MediaItem.Builder()
                         .setMediaId("${item.surah}:${item.ayah}:${loop}_$r")
                         .setUri(uri)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle("سورة ${item.surahNameArabic} • الآية ${item.ayah}")
-                                .setArtist(item.reciterNameArabic)
-                                .setAlbumTitle("نور المرتل")
-                                .build()
-                        )
+                        .setMediaMetadata(metadata(item, "سورة ${item.surahNameArabic} • الآية ${item.ayah}"))
                         .build()
                 )
             }
         }
-        _nowPlaying.value = NowPlaying(items[startIndex.coerceIn(0, items.lastIndex)].surah, items[startIndex.coerceIn(0, items.lastIndex)].ayah)
         withController { c ->
             c.setMediaItems(mediaItems, startMediaIndex, 0L)
             c.setPlaybackSpeed(speed.coerceIn(0.5f, 2f))
             c.prepare()
             c.play()
+            startTicker()
         }
+    }
+
+    /**
+     * Cuts the queue out of full-surah recordings. Without repeat/shadowing, consecutive ayat of a
+     * surah become ONE clip, so the recitation flows exactly as recorded.
+     */
+    private fun playClips(
+        items: List<AyahAudio>,
+        startIndex: Int,
+        repeatEach: Int,
+        speed: Float,
+        shadowing: Boolean,
+        loops: Int,
+        timings: Map<Int, SurahTimings>
+    ) {
+        val repeats = repeatEach.coerceIn(1, 10)
+        val loopCount = loops.coerceIn(1, 50)
+        val perAyah = repeats > 1 || shadowing
+        // Runs of consecutive ayat in the same surah.
+        val runs = ArrayList<List<AyahAudio>>()
+        if (perAyah) items.forEach { runs += listOf(it) } else {
+            var cur = ArrayList<AyahAudio>()
+            items.forEach { a ->
+                val prev = cur.lastOrNull()
+                if (prev != null && (prev.surah != a.surah || prev.ayah + 1 != a.ayah)) { runs += cur; cur = ArrayList() }
+                cur += a
+            }
+            if (cur.isNotEmpty()) runs += cur
+        }
+        val startItem = items[startIndex]
+        val newClips = ArrayList<Clip>()
+        val mediaItems = ArrayList<MediaItem>()
+        var startMediaIndex = 0
+        var startOffset = 0L
+        for (loop in 0 until loopCount) runs.forEachIndexed { runIdx, run ->
+            val first = run.first()
+            val last = run.last()
+            val t = timings.getValue(first.surah)
+            val clipStart = t.startOf(first.ayah)
+            val clipEnd = t.endOf(last.ayah)
+            if (loop == 0 && run.any { it.surah == startItem.surah && it.ayah == startItem.ayah }) {
+                startMediaIndex = mediaItems.size
+                startOffset = (t.startOf(startItem.ayah) - clipStart).coerceAtLeast(0)
+            }
+            val uri = first.surahFile?.takeIf { it.exists() && it.length() > 10_000 }?.let { Uri.fromFile(it) }
+                ?: Uri.parse(t.audioUrl)
+            val title = if (first.ayah == last.ayah) "سورة ${first.surahNameArabic} • الآية ${first.ayah}"
+                else "سورة ${first.surahNameArabic} • الآيات ${first.ayah}–${last.ayah}"
+            repeat(repeats) { r ->
+                val clipping = MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(clipStart)
+                    .apply { if (clipEnd != null) setEndPositionMs(clipEnd) }
+                    .build()
+                mediaItems += MediaItem.Builder()
+                    .setMediaId("c:${first.surah}:${first.ayah}:${last.ayah}:${loop}_${runIdx}_$r")
+                    .setUri(uri)
+                    .setCustomCacheKey(t.audioUrl)
+                    .setClippingConfiguration(clipping)
+                    .setMediaMetadata(metadata(first, title))
+                    .build()
+                newClips += Clip(first.surah, clipStart, clipEnd, t)
+            }
+        }
+        clips = newClips
+        _isContinuous.value = true
+        withController { c ->
+            c.setMediaItems(mediaItems, startMediaIndex, startOffset)
+            c.setPlaybackSpeed(speed.coerceIn(0.5f, 2f))
+            c.prepare()
+            c.play()
+            startTicker()
+        }
+    }
+
+    private fun metadata(item: AyahAudio, title: String) = MediaMetadata.Builder()
+        .setTitle(title)
+        .setArtist(item.reciterNameArabic)
+        .setAlbumTitle("نور المرتل")
+        .build()
+
+    private fun startTicker() {
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+    }
+
+    /** Jumps to the next ayah (or the previous one with [delta] = -1) without leaving the queue. */
+    fun skipAyah(delta: Int) {
+        val c = controller ?: return
+        _awaitingRepeat.value = false
+        val clip = if (_isContinuous.value) clips.getOrNull(c.currentMediaItemIndex) else null
+        if (clip != null) {
+            val abs = clip.startMs + c.currentPosition
+            val v = clip.timings.verseAt(abs) ?: return
+            // "Previous" restarts the current ayah when it's been playing for a while, like any player.
+            val targetAyah = when {
+                delta < 0 && abs - v.fromMs > 2_500 -> v.ayah
+                else -> v.ayah + delta
+            }
+            val target = clip.timings.verse(targetAyah)
+            val inClip = target != null && target.fromMs >= clip.startMs && (clip.endMs == null || target.fromMs < clip.endMs)
+            when {
+                inClip -> c.seekTo(target!!.fromMs - clip.startMs)
+                delta > 0 && c.hasNextMediaItem() -> c.seekToNextMediaItem()
+                delta < 0 && c.hasPreviousMediaItem() -> c.seekToPreviousMediaItem()
+                delta < 0 -> c.seekTo(0)
+            }
+        } else {
+            if (delta > 0 && c.hasNextMediaItem()) c.seekToNextMediaItem()
+            else if (delta < 0) { if (c.hasPreviousMediaItem() && c.currentPosition < 2_500) c.seekToPreviousMediaItem() else c.seekTo(0) }
+        }
+        if (!c.isPlaying) c.play()
+        tick()
+    }
+
+    /** Seek bar: [positionMs] is in the surah recording (continuous) or in the ayah file. */
+    fun seekTo(positionMs: Long) {
+        val c = controller ?: return
+        val clip = if (_isContinuous.value) clips.getOrNull(c.currentMediaItemIndex) else null
+        if (clip != null) {
+            val end = clip.endMs ?: clip.timings.durationMs
+            c.seekTo((positionMs.coerceIn(clip.startMs, end) - clip.startMs).coerceAtLeast(0))
+        } else c.seekTo(positionMs.coerceAtLeast(0))
+        tick()
+    }
+
+    /** Start and end of the current clip in the recording (the playable part of the seek bar). */
+    fun clipBounds(): Pair<Long, Long>? {
+        val c = controller ?: return null
+        val clip = (if (_isContinuous.value) clips.getOrNull(c.currentMediaItemIndex) else null) ?: return null
+        return clip.startMs to (clip.endMs ?: clip.timings.durationMs)
     }
 
     fun setSpeed(speed: Float) {
@@ -207,8 +473,13 @@ class QuranPlayer private constructor(private val appContext: Context) {
     }
 
     fun stop() {
+        prepareJob?.cancel()
+        lastRequest = null
         _awaitingRepeat.value = false
         _nowPlaying.value = null
+        _nowWord.value = null
+        _clock.value = null
+        handler.removeCallbacks(ticker)
         controller?.stop()
         controller?.clearMediaItems()
     }
@@ -226,6 +497,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
 
     companion object {
         private const val FADE_STEPS = 15
+        private const val TICK_MS = 90L
 
         @Volatile
         private var instance: QuranPlayer? = null

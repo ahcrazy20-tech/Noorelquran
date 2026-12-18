@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -86,6 +87,7 @@ fun KhatmatScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
     val today = epochDayOf(System.currentTimeMillis())
     val active = list.filter { !it.isFinished }
     val juzStartPages = remember { viewModel.juzStarts().map { it.page } }
+    val reciter by viewModel.selectedReciter.collectAsState()
     val finished = list.filter { it.isFinished }.sortedByDescending { it.finishedAt }
     val history = remember(list) { viewModel.khatmahHistory() }
 
@@ -122,7 +124,9 @@ fun KhatmatScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
                 onDelete = { viewModel.deleteKhatmah(k.id) },
                 onExtend = { viewModel.extendKhatmah(k.id, k.targetDay + 7) },
                 juzStartPages = juzStartPages,
-                onOpenPage = { p -> viewModel.openPage(p); onOpenMushaf() })
+                onOpenPage = { p -> viewModel.openPage(p); onOpenMushaf() },
+                reciterName = reciter.nameArabic,
+                onStartWithSheikh = { viewModel.startKhatmahSession(k); onOpenMushaf() })
         }
         item {
             NoorCard {
@@ -178,7 +182,7 @@ private fun StatBox(value: String, label: String, palette: NoorPalette) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onContinue: () -> Unit, onAdvance: (Int) -> Unit, onDelete: () -> Unit, onExtend: () -> Unit, juzStartPages: List<Int>, onOpenPage: (Int) -> Unit) {
+private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onContinue: () -> Unit, onAdvance: (Int) -> Unit, onDelete: () -> Unit, onExtend: () -> Unit, juzStartPages: List<Int>, onOpenPage: (Int) -> Unit, reciterName: String, onStartWithSheikh: () -> Unit) {
     var showInsights by remember(k.id) { mutableStateOf(true) }
     val target = k.todayTarget(today)
     val doneToday = k.doneToday(today)
@@ -218,8 +222,20 @@ private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onC
             color = if (ahead < -2) palette.highlight else palette.textSecondary,
             style = MaterialTheme.typography.bodySmall
         )
+        // The heart of the khatmah: the sheikh recites today's wird on the mushaf page while you read along.
+        Button(
+            onClick = onStartWithSheikh,
+            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp).testTag("khatmah_with_sheikh")
+        ) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (doneToday >= target) "  اقرأ صفحات زيادة مع الشيخ" else "  ابدأ ورد اليوم مع الشيخ", fontWeight = FontWeight.Bold)
+                Text("بصوت $reciterName • الصفحة بتقلب لوحدها", style = MaterialTheme.typography.labelSmall)
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-            Button(onClick = onContinue, colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background)) { Text("كمّل الختمة") }
+            OutlinedButton(onClick = onContinue) { Text("اقرأ لوحدي", color = palette.accent) }
             OutlinedButton(onClick = { onAdvance(1) }) { Text("+ صفحة", color = palette.accent) }
             OutlinedButton(onClick = { onAdvance(20) }) { Text("+ جزء", color = palette.accent) }
             if (ahead < -20) TextButton(onClick = onExtend) { Text("مدّ الموعد أسبوع", color = palette.accent) }

@@ -23,6 +23,8 @@ private fun svgIcon(name: String, pathData: String): ImageVector = iconCache.get
 
 val Icons.Filled.Pause: ImageVector get() = svgIcon("Filled.Pause", "M6,19h4V5H6v14zM14,5v14h4V5h-4z")
 val Icons.Filled.SkipNext: ImageVector get() = svgIcon("Filled.SkipNext", "M6,18l8.5,-6L6,6v12zM16,6v12h2V6h-2z")
+val Icons.Filled.SkipPrevious: ImageVector get() = svgIcon("Filled.SkipPrevious", "M6,6h2v12L6,18zM9.5,12l8.5,6L18,6z")
+val Icons.Filled.Speed: ImageVector get() = svgIcon("Filled.Speed", "M20.38,8.57l-1.23,1.85a8,8 0,0 1,-0.22 7.58L5.07,18a8,8 0,0 1,10.56 -10.43l1.85,-1.23A10,10 0,0 0,3.35 19a2,2 0,0 0,1.72 1h13.85a2,2 0,0 0,1.74 -1,10 10,0 0,0 -0.27,-10.44zM10.59,15.41a2,2 0,0 0,2.83 0l5.66,-8.49 -8.49,5.66a2,2 0,0 0,0 2.83z")
 val Icons.Filled.Repeat: ImageVector get() = svgIcon("Filled.Repeat", "M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4z")
 val Icons.Filled.FormatSize: ImageVector get() = svgIcon("Filled.FormatSize", "M9,4v3h5v12h3V7h5V4H9zM3,12h3v7h3v-7h3V9H3v3z")
 val Icons.Filled.Palette: ImageVector get() = svgIcon(

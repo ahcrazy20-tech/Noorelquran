@@ -19,6 +19,10 @@ import kotlin.coroutines.coroutineContext
  */
 class AudioDownloadManager(private val context: Context) {
 
+    companion object {
+        const val SURAH_FILE = "surah.full"
+    }
+
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -31,6 +35,10 @@ class AudioDownloadManager(private val context: Context) {
     fun ayahFile(reciterId: String, surah: Int, ayah: Int): File =
         File(File(File(baseDir, reciterId), surah.toString()), "$ayah.mp3")
 
+    /** Full-surah recording (continuous playback) saved next to the ayah files of the same surah. */
+    fun surahFile(reciterId: String, surah: Int): File =
+        File(File(File(baseDir, reciterId), surah.toString()), SURAH_FILE)
+
     fun ayahUrl(reciter: ReciterInfo, globalAyahNumber: Int): String =
         "${reciter.ayahAudioBaseUrl}/$globalAyahNumber.mp3"
 
@@ -40,7 +48,18 @@ class AudioDownloadManager(private val context: Context) {
             reciterDir.listFiles()?.filter { it.isDirectory }?.forEach { surahDir ->
                 val surah = surahDir.name.toIntOrNull() ?: return@forEach
                 val files = surahDir.listFiles()?.filter { it.name.endsWith(".mp3") && it.length() > 0 }.orEmpty()
-                if (files.isNotEmpty()) {
+                val whole = File(surahDir, SURAH_FILE).takeIf { it.exists() && it.length() > 10_000 }
+                if (whole != null) {
+                    result.add(
+                        DownloadedSurahAudio(
+                            reciterId = reciterDir.name,
+                            surahNumber = surah,
+                            ayahFiles = ayahCounts(surah),
+                            fileSizeBytes = whole.length() + files.sumOf { it.length() },
+                            isComplete = true
+                        )
+                    )
+                } else if (files.isNotEmpty()) {
                     result.add(
                         DownloadedSurahAudio(
                             reciterId = reciterDir.name,
@@ -65,6 +84,16 @@ class AudioDownloadManager(private val context: Context) {
         ayahs: List<Pair<Int, Int>>,
         onProgress: (Int) -> Unit
     ): Result<Int> = withContext(Dispatchers.IO) {
+        // Reciters with a full-surah recording: one continuous file + its ayah/word timings.
+        val qdc = reciter.qdcId
+        if (qdc != null) {
+            val timings = RecitationTimings.get(context, qdc, surah)
+            if (timings != null) return@withContext runCatching {
+                downloadFile(timings.audioUrl, surahFile(reciter.id, surah), onProgress)
+                ayahs.size
+            }
+            if (!reciter.hasAyahFiles) return@withContext Result.failure(IllegalStateException("تعذر الوصول لتلاوة السورة — تأكد من الإنترنت"))
+        }
         runCatching {
             var done = 0
             ayahs.forEach { (ayah, global) ->
@@ -96,6 +125,44 @@ class AudioDownloadManager(private val context: Context) {
                 onProgress((done * 100) / ayahs.size)
             }
             done
+        }
+    }
+
+    private suspend fun downloadFile(url: String, target: File, onProgress: (Int) -> Unit) {
+        if (target.exists() && target.length() > 10_000) { onProgress(100); return }
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        try {
+            httpClient.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+                if (!response.isSuccessful) throw IllegalStateException("تعذر تحميل السورة (HTTP ${response.code})")
+                val body = response.body ?: throw IllegalStateException("ملف صوتي فارغ")
+                val total = body.contentLength().takeIf { it > 0 }
+                body.byteStream().use { input ->
+                    FileOutputStream(tmp).use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        var read = 0L
+                        var lastPct = -1
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                            read += n
+                            if (total != null) {
+                                val pct = ((read * 100) / total).toInt().coerceIn(0, 99)
+                                if (pct != lastPct) { lastPct = pct; onProgress(pct) }
+                            }
+                        }
+                    }
+                }
+                if (total != null && tmp.length() < total) throw IllegalStateException("انقطع التحميل، حاول تاني")
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+            }
+            onProgress(100)
+        } finally {
+            if (tmp.exists()) tmp.delete()
         }
     }
 

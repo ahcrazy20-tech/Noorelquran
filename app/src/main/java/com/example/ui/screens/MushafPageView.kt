@@ -294,6 +294,8 @@ internal fun MushafPageFrame(
     tajweed: Boolean,
     naturalMadd: Boolean,
     playingIds: Set<Int>,
+    /** (ayah id, word number) being recited, read at draw time. */
+    playingWord: (() -> Pair<Int, Int>?)? = null,
     bookmarkedIds: Set<Int>,
     /** Highlighter colours by ayah id (wins over the bookmark tint). */
     colorHighlights: Map<Int, Color> = emptyMap(),
@@ -368,6 +370,7 @@ internal fun MushafPageFrame(
                         selectedAyahIds = selectedIds,
                         highlightedAyahs = highlights,
                         playingAyahIds = playingIds,
+                        playingWord = playingWord,
                         onAyahClick = onAyahTap,
                         onAyahLongClick = onAyahLongPress,
                         onTajweedClick = onTajweedTap,

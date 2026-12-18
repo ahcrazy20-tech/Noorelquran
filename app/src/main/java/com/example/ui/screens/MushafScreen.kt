@@ -149,6 +149,12 @@ fun MushafScreen(
     val tafsirState by viewModel.tafsirAvailability.collectAsState()
     val scrollRequest by viewModel.scrollToAyah.collectAsState()
     val nowPlaying by viewModel.nowPlaying.collectAsState()
+    // Read only while drawing the page, so following the sheikh word by word never recomposes it.
+    val nowWordState = viewModel.nowWord.collectAsState()
+    val playingWord: () -> Pair<Int, Int>? = remember(nowWordState) {
+        { nowWordState.value?.let { MushafIds.of(it.surah, it.ayah) to it.word } }
+    }
+    val khatmahSession by viewModel.khatmahSession.collectAsState()
     val bookmarksState by viewModel.bookmarksState.collectAsState()
     val khushu by viewModel.khushu.collectAsState()
     val handsFree by viewModel.handsFree.collectAsState()
@@ -206,9 +212,9 @@ fun MushafScreen(
 
     // Reading should never be interrupted by the screen going dark.
     val view = LocalView.current
-    DisposableEffect(settings.keepScreenOn) {
+    DisposableEffect(settings.keepScreenOn, khatmahSession != null) {
         val before = view.keepScreenOn
-        if (settings.keepScreenOn) view.keepScreenOn = true
+        if (settings.keepScreenOn || khatmahSession != null) view.keepScreenOn = true
         onDispose { view.keepScreenOn = before }
     }
     // A new page starts a fresh memorisation test (and stops listening to the old page).
@@ -521,6 +527,7 @@ fun MushafScreen(
                     if (page - 1 != pagerState.currentPage) pagerState.animateScrollToPage(page - 1)
                 }
                 val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+                KhatmahSessionStrip(viewModel, palette)
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     HorizontalPager(
                         state = pagerState,
@@ -547,6 +554,7 @@ fun MushafScreen(
                             tajweed = settings.tajweedColors,
                             naturalMadd = settings.naturalMadd,
                             playingIds = playingIds,
+                            playingWord = playingWord,
                             bookmarkedIds = bookmarkedIds,
                             colorHighlights = highlightColors,
                             selectedIds = selectedIds,

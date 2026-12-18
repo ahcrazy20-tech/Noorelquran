@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -128,7 +130,11 @@ fun MiniPlayerBar(
     awaitingRepeat: Boolean,
     onPlayPause: () -> Unit,
     onNextAfterRepeat: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    progress: Float? = null,
+    onPrevAyah: (() -> Unit)? = null,
+    onNextAyah: (() -> Unit)? = null,
+    onOpen: (() -> Unit)? = null
 ) {
     AnimatedVisibility(visible = visible) {
         Surface(
@@ -164,7 +170,7 @@ fun MiniPlayerBar(
                     }
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, color = GoldLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         if (awaitingRepeat) "دورك الآن: ردّد الآية ثم اضغط التالي" else subtitle,
@@ -173,6 +179,20 @@ fun MiniPlayerBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (progress != null) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            color = GoldPrimary,
+                            trackColor = GoldPrimary.copy(alpha = 0.15f),
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                        )
+                    }
+                }
+                if (onPrevAyah != null) IconButton(onClick = onPrevAyah) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "الآية السابقة", tint = GoldLight)
+                }
+                if (onNextAyah != null) IconButton(onClick = onNextAyah) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "الآية التالية", tint = GoldLight)
                 }
                 IconButton(onClick = onStop) {
                     Icon(Icons.Default.Close, contentDescription = "إيقاف التلاوة", tint = GoldLight)
