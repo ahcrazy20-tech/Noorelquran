@@ -46,11 +46,18 @@ class AdhanPlayerService : Service() {
     private var targetVolume = 1f
     private var fadeStep = 0
     private var restoreAlarmVolume: Int? = null
+    private var usingAlarmTone = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // A stop can arrive when nothing is playing (e.g. the process was recreated): just quit.
+            if (player == null && !isPlaying) {
+                runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+                stopSelf()
+                return START_NOT_STICKY
+            }
             finish(showDua = true)
             return START_NOT_STICKY
         }
@@ -92,7 +99,12 @@ class AdhanPlayerService : Service() {
             }
         }
         play(resolveSound(this, settings, isFajr), settings.adhanFadeIn)
-        val limit = if (settings.adhanTakbeerOnly) TAKBEER_MS else 6 * 60_000L
+        if (player == null) return START_NOT_STICKY
+        val limit = when {
+            settings.adhanTakbeerOnly -> TAKBEER_MS
+            usingAlarmTone -> ALARM_TONE_MS
+            else -> 6 * 60_000L
+        }
         if (settings.adhanTakbeerOnly) handler.postDelayed({ fadeOutAndFinish() }, limit) else handler.postDelayed({ finish(showDua = true) }, limit)
         return START_NOT_STICKY
     }
@@ -113,6 +125,10 @@ class AdhanPlayerService : Service() {
                 setWakeMode(this@AdhanPlayerService, PowerManager.PARTIAL_WAKE_LOCK)
                 setDataSource(this@AdhanPlayerService, uri)
                 isLooping = false
+                // Many alarm tones carry ANDROID_LOOP metadata and repeat forever in MediaPlayer,
+                // so the completion listener alone can't be trusted to end the adhan.
+                usingAlarmTone = uri == RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ||
+                    uri == RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 setOnCompletionListener { finish(showDua = true) }
                 setOnErrorListener { _, _, _ -> finish(showDua = true); true }
                 prepare()
@@ -197,6 +213,9 @@ class AdhanPlayerService : Service() {
             .setOnlyAlertOnce(true)
             .setContentIntent(screenIntent(this))
             .addAction(0, "⏹ إيقاف الأذان", stopIntent(this))
+            // Android 14+ lets the user swipe away even an ongoing notification; swiping it must
+            // stop the adhan, otherwise the sound keeps playing with nothing left to stop it.
+            .setDeleteIntent(dismissIntent(this))
             .apply { if (fullScreen) setFullScreenIntent(screenIntent(this@AdhanPlayerService), true) }
             .build()
 
@@ -210,6 +229,7 @@ class AdhanPlayerService : Service() {
         private const val EXTRA_FAJR = "fajr"
         private const val FADE_STEPS = 20
         private const val TAKBEER_MS = 25_000L
+        private const val ALARM_TONE_MS = 60_000L
 
         private val _state = MutableStateFlow<AdhanState?>(null)
         /** The current or last adhan, for the full-screen adhan page. */
@@ -236,7 +256,6 @@ class AdhanPlayerService : Service() {
         }
 
         fun stop(context: Context) {
-            if (!isPlaying) return
             runCatching { context.startService(Intent(context, AdhanPlayerService::class.java).setAction(ACTION_STOP)) }
         }
 
@@ -263,6 +282,11 @@ class AdhanPlayerService : Service() {
 
         private fun stopIntent(context: Context): PendingIntent = PendingIntent.getService(
             context, 1, Intent(context, AdhanPlayerService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        private fun dismissIntent(context: Context): PendingIntent = PendingIntent.getService(
+            context, 7005, Intent(context, AdhanPlayerService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
