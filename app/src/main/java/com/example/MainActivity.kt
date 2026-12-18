@@ -106,6 +106,7 @@ enum class NoorDestination(val label: String, val title: String, val icon: Image
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.util.CrashLog.install(this)
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         launchState.value = launchFrom(intent)
@@ -115,6 +116,7 @@ class MainActivity : ComponentActivity() {
             val launch by launchState
             MyApplicationTheme(themeMode = settings.themeMode) {
                 NoorRootApp(viewModel, launch)
+                CrashReportDialog()
             }
         }
     }
@@ -433,4 +435,37 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             }
         }
     }
+}
+
+/** After a crash: say so once, and let the user send the report (it helps fix the cause). */
+@Composable
+private fun CrashReportDialog() {
+    val context = LocalContext.current
+    var report by remember { mutableStateOf(com.example.util.CrashLog.pending(context)) }
+    val r = report ?: return
+    val palette = LocalNoorPalette.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { com.example.util.CrashLog.clear(context); report = null },
+        containerColor = palette.surface,
+        title = { Text("التطبيق اتقفل فجأة آخر مرة", color = palette.accent) },
+        text = {
+            Text(
+                "آسفين على كده. لو بعتّ التقرير ده هيساعد نعرف السبب بالظبط ونصلّحه.\n\n" + r.lineSequence().take(6).joinToString("\n"),
+                color = palette.text,
+                style = MaterialTheme.typography.bodySmall
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                com.example.util.CrashLog.share(context, r)
+                com.example.util.CrashLog.clear(context)
+                report = null
+            }) { Text("ابعت التقرير", color = palette.accent) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { com.example.util.CrashLog.clear(context); report = null }) {
+                Text("تجاهل", color = palette.textSecondary)
+            }
+        }
+    )
 }

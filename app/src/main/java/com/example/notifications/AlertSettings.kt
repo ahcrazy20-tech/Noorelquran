@@ -18,7 +18,8 @@ data class AlertSettings(
     val fajrAdhanSound: String = SOUND_SAME,
     val customAdhanUri: String? = null,
     val customFajrUri: String? = null,
-    val respectSilentMode: Boolean = true,
+    /** Off by default: an adhan app is expected to sound even when the ringer is silent. */
+    val respectSilentMode: Boolean = false,
     /** Minutes before each prayer for a gentle reminder; 0 = off. */
     val preReminderMinutes: Int = 10,
     val salawatEnabled: Boolean = true,
@@ -75,7 +76,7 @@ class AlertSettingsStore private constructor(context: Context) {
             putString("fajr", next.fajrAdhanSound)
             putString("custom_adhan", next.customAdhanUri)
             putString("custom_fajr", next.customFajrUri)
-            putBoolean("silent", next.respectSilentMode)
+            putBoolean("silent_v2", next.respectSilentMode)
             putInt("pre", next.preReminderMinutes)
             putBoolean("salawat", next.salawatEnabled)
             putInt("salawat_int", next.salawatIntervalMinutes)
@@ -107,7 +108,7 @@ class AlertSettingsStore private constructor(context: Context) {
             fajrAdhanSound = prefs.getString("fajr", null) ?: d.fajrAdhanSound,
             customAdhanUri = prefs.getString("custom_adhan", null),
             customFajrUri = prefs.getString("custom_fajr", null),
-            respectSilentMode = prefs.getBoolean("silent", d.respectSilentMode),
+            respectSilentMode = prefs.getBoolean("silent_v2", d.respectSilentMode),
             preReminderMinutes = prefs.getInt("pre", d.preReminderMinutes),
             salawatEnabled = prefs.getBoolean("salawat", d.salawatEnabled),
             salawatIntervalMinutes = prefs.getInt("salawat_int", d.salawatIntervalMinutes),

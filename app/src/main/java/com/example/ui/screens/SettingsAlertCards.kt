@@ -101,7 +101,7 @@ fun AdhanSettingsCard(viewModel: NoorMainViewModel, palette: NoorPalette) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 4.dp)
         )
-        AlertSwitch("احترام وضع الصامت", "لو الموبايل صامت: إشعار بارز مع اهتزاز بدل صوت الأذان", alerts.respectSilentMode, palette) { on ->
+        AlertSwitch("احترام وضع الصامت", "مقفول: الأذان والصلاة على النبي ﷺ يطلعوا بصوت حتى والموبايل صامت. مفتوح: إشعار واهتزاز بس", alerts.respectSilentMode, palette) { on ->
             viewModel.updateAlerts { it.copy(respectSilentMode = on) }
         }
         AlertSwitch("شاشة الأذان الكاملة", "تنوّر الشاشة فوق القفل باسم الصلاة وزر إيقاف كبير (زر الصوت يوقفه كمان)", alerts.adhanFullScreen, palette) { on ->

@@ -107,7 +107,14 @@ object SalawatReminder {
         val audio = context.getSystemService(AudioManager::class.java)
         val ringerNormal = audio == null || audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
         val inCall = audio?.mode == AudioManager.MODE_IN_CALL || audio?.mode == AudioManager.MODE_IN_COMMUNICATION
-        if (!ringerNormal || inCall || AdhanPlayerService.isPlaying) return onDone()
+        lastIssue = null
+        if (inCall || AdhanPlayerService.isPlaying) return onDone()
+        if (!ringerNormal && s.respectSilentMode) {
+            lastIssue = "الموبايل صامت و«احترام وضع الصامت» شغال، فالتذكير ظهر من غير صوت"
+            return onDone()
+        }
+        // A silent ringer mutes the notification stream: speak on the alarm stream so it is heard.
+        currentAttributes = if (ringerNormal) speechAttributes else alarmSpeechAttributes
         // A recitation is playing: don't talk over the Qari unless the user wants it.
         val reciting = runCatching { com.example.playback.QuranPlayer.get(context).isPlaying.value }.getOrDefault(false)
         if (reciting && s.salawatQuietDuringRecitation) return onDone()
@@ -143,7 +150,7 @@ object SalawatReminder {
         val audio = context.getSystemService(AudioManager::class.java) ?: return {}
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return {}
         val req = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(speechAttributes)
+            .setAudioAttributes(currentAttributes ?: speechAttributes)
             .build()
         runCatching { audio.requestAudioFocus(req) }
         var released = false
@@ -155,6 +162,18 @@ object SalawatReminder {
         }
     }
 
+    /** Why the last reminder made no sound (shown after "try the reminder"), or null. */
+    @Volatile var lastIssue: String? = null
+
+    @Volatile private var currentAttributes: AudioAttributes? = null
+
+    private val alarmSpeechAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
     private val speechAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
@@ -164,7 +183,13 @@ object SalawatReminder {
 
     fun speak(context: Context, text: String, onDone: () -> Unit) = speak(context, text, 1f, onDone)
 
-    fun speak(context: Context, text: String, volume: Float, onDone: () -> Unit) {
+    fun speak(context: Context, text: String, volume: Float, onDone: () -> Unit) = speakWith(context, text, volume, null, onDone)
+
+    /**
+     * Speaks with the phone's default voice engine, or Google's when the default has no Arabic
+     * (common on Samsung). With no Arabic voice at all a soft tone plays instead of silence.
+     */
+    private fun speakWith(context: Context, text: String, volume: Float, enginePackage: String?, onDone: () -> Unit) {
         val main = Handler(Looper.getMainLooper())
         var tts: TextToSpeech? = null
         var finished = false
@@ -176,25 +201,49 @@ object SalawatReminder {
                 onDone()
             }
         }
-        main.postDelayed({ finish() }, 9_000L)
-        tts = TextToSpeech(context.applicationContext) { status ->
+        val noArabic = {
+            if (!finished) {
+                finished = true
+                main.removeCallbacksAndMessages(null)
+                runCatching { tts?.shutdown() }
+                val google = "com.google.android.tts"
+                val hasGoogle = runCatching { context.packageManager.getPackageInfo(google, 0); true }.getOrDefault(false)
+                if (enginePackage == null && hasGoogle) {
+                    speakWith(context, text, volume, google, onDone)
+                } else {
+                    lastIssue = "مفيش صوت عربي في محرك النطق على موبايلك — نزّل «خدمات التعرف على الكلام من Google» واختار العربي، أو اختار تسجيل من عندك. شغّلت نغمة بدل الصوت."
+                    playTone(context, volume, onDone)
+                }
+            }
+        }
+        main.postDelayed({ finish() }, 12_000L)
+        val listener = TextToSpeech.OnInitListener { status ->
             val engine = tts
-            if (status != TextToSpeech.SUCCESS || engine == null) return@TextToSpeech finish()
+            if (status != TextToSpeech.SUCCESS || engine == null) return@OnInitListener noArabic()
             val arabic = Locale.forLanguageTag("ar")
             val available = engine.isLanguageAvailable(arabic) >= TextToSpeech.LANG_AVAILABLE
-            if (!available) return@TextToSpeech finish()
+            if (!available) return@OnInitListener noArabic()
             engine.language = arabic
             engine.setSpeechRate(0.85f)
-            engine.setAudioAttributes(speechAttributes)
+            engine.setAudioAttributes(currentAttributes ?: speechAttributes)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) { main.post { finish() } }
                 @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) { main.post { finish() } }
+                override fun onError(utteranceId: String?) { main.post { noArabic() } }
             })
             val params = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0.1f, 1f)) }
             engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "salawat")
         }
+        tts = if (enginePackage != null) TextToSpeech(context.applicationContext, listener, enginePackage)
+        else TextToSpeech(context.applicationContext, listener)
+    }
+
+    /** Last resort so the reminder is never silent: the phone's notification tone. */
+    private fun playTone(context: Context, volume: Float, onDone: () -> Unit) {
+        val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+        if (uri == null) return onDone()
+        playClip(context, uri, volume, onDone) { onDone() }
     }
 
     private fun playClip(context: Context, uri: Uri?, volume: Float, onDone: () -> Unit, fallback: () -> Unit) {
@@ -212,7 +261,7 @@ object SalawatReminder {
         }
         try {
             player = MediaPlayer().apply {
-                setAudioAttributes(speechAttributes)
+                setAudioAttributes(currentAttributes ?: speechAttributes)
                 setDataSource(context, uri)
                 setOnCompletionListener { finish() }
                 setOnErrorListener { _, _, _ -> finish(); true }
