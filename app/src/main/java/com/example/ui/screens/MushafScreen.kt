@@ -187,6 +187,11 @@ fun MushafScreen(
     }
     val pageRecitation = remember { PageRecitation(context, scope) }
     DisposableEffect(Unit) { onDispose { pageRecitation.stop() } }
+    // Reading time for the khatmah only runs while the mushaf is on screen.
+    DisposableEffect(Unit) {
+        viewModel.onMushafVisible(true)
+        onDispose { viewModel.onMushafVisible(false) }
+    }
     val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted -> if (!granted) viewModel.showMessage("التسميع بالصوت يحتاج صلاحية الميكروفون") }
@@ -1272,6 +1277,7 @@ private fun AyahActionSheet(
                 onDismiss()
                 viewModel.openAyah(s, a)
             })
+            com.example.ui.library.AyahStudySection(ref.surah, ref.ayah, palette, androidx.lifecycle.viewmodel.compose.viewModel())
         }
     }
 }

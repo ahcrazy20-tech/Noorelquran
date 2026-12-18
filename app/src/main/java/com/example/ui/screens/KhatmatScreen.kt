@@ -90,6 +90,7 @@ fun KhatmatScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
     val reciter by viewModel.selectedReciter.collectAsState()
     val finished = list.filter { it.isFinished }.sortedByDescending { it.finishedAt }
     val history = remember(list) { viewModel.khatmahHistory() }
+    var correcting by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(palette.background),
@@ -118,8 +119,11 @@ fun KhatmatScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
             item { Text("لا توجد ختمة جارية. ابدأ ختمة قراءة أو استماع أو حفظ، ويمكن تشغيلها معاً.", color = palette.textSecondary, modifier = Modifier.padding(4.dp)) }
         }
         items(active, key = { it.id }) { k ->
+            val resume = remember(k.resumeSurah, k.resumeAyah, k.nextPage) { viewModel.resumeVerse(k) }
             ActiveKhatmahCard(k, today, palette,
-                onContinue = { viewModel.openPage(k.nextPage); onOpenMushaf() },
+                resumeText = resume?.let { r -> "تكمّل من: سورة ${com.example.data.local.QuranStaticCatalog.allSurahs.firstOrNull { it.number == r.surah }?.nameArabic.orEmpty()} • آية ${arabicNumber(r.ayah)} • صفحة ${arabicNumber(r.page)}" } ?: "تكمّل من صفحة ${arabicNumber(k.nextPage)}",
+                onCorrect = { correcting = k.id },
+                onContinue = { viewModel.resumeKhatmah(k); onOpenMushaf() },
                 onAdvance = { viewModel.advanceKhatmah(k.id, it) },
                 onDelete = { viewModel.deleteKhatmah(k.id) },
                 onExtend = { viewModel.extendKhatmah(k.id, k.targetDay + 7) },
@@ -160,6 +164,15 @@ fun KhatmatScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
         }
     }
 
+    correcting?.let { id ->
+        list.firstOrNull { it.id == id }?.let { k ->
+            KhatmahCorrectionDialog(k, juzStartPages, palette,
+                canUndo = viewModel.canUndoKhatmah(),
+                onSet = { from, to, done -> viewModel.setKhatmahPages(k.id, from, to, done) },
+                onUndo = { viewModel.undoKhatmahCorrection() },
+                onDismiss = { correcting = null })
+        }
+    }
     if (showCreate) CreateSmartKhatmahDialog(palette, onDismiss = { showCreate = false }) { title, kind, days ->
         viewModel.createKhatmah(title, kind, days); showCreate = false
     }
@@ -182,7 +195,7 @@ private fun StatBox(value: String, label: String, palette: NoorPalette) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onContinue: () -> Unit, onAdvance: (Int) -> Unit, onDelete: () -> Unit, onExtend: () -> Unit, juzStartPages: List<Int>, onOpenPage: (Int) -> Unit, reciterName: String, onStartWithSheikh: () -> Unit) {
+private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, resumeText: String, onCorrect: () -> Unit, onContinue: () -> Unit, onAdvance: (Int) -> Unit, onDelete: () -> Unit, onExtend: () -> Unit, juzStartPages: List<Int>, onOpenPage: (Int) -> Unit, reciterName: String, onStartWithSheikh: () -> Unit) {
     var showInsights by remember(k.id) { mutableStateOf(true) }
     val target = k.todayTarget(today)
     val doneToday = k.doneToday(today)
@@ -213,6 +226,7 @@ private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onC
         Spacer(modifier = Modifier.height(8.dp))
         val todayLine = if (doneToday >= target) "✅ أنجزت ورد اليوم (${arabicNumber(doneToday)} صفحة)" else "ورد اليوم: ${arabicNumber(doneToday)} / ${arabicNumber(target)} صفحة — ${k.kind.verb} من صفحة ${arabicNumber(k.nextPage)}"
         Text(todayLine, color = palette.text, style = MaterialTheme.typography.bodyMedium)
+        Text("📍 $resumeText", color = palette.accent, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 2.dp))
         Text(
             when {
                 ahead > 2 -> "متقدم عن خطتك بـ ${arabicNumber(ahead)} صفحة، بارك الله فيك"
@@ -235,7 +249,8 @@ private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, onC
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-            OutlinedButton(onClick = onContinue) { Text("اقرأ لوحدي", color = palette.accent) }
+            OutlinedButton(onClick = onContinue) { Text(if (k.kind == KhatmahKind.LISTENING) "كمّل من آخر آية" else "كمّل لوحدي من آخر آية", color = palette.accent) }
+            OutlinedButton(onClick = onCorrect) { Text("✏️ تصحيح الصفحات", color = palette.accent) }
             OutlinedButton(onClick = { onAdvance(1) }) { Text("+ صفحة", color = palette.accent) }
             OutlinedButton(onClick = { onAdvance(20) }) { Text("+ جزء", color = palette.accent) }
             if (ahead < -20) TextButton(onClick = onExtend) { Text("مدّ الموعد أسبوع", color = palette.accent) }

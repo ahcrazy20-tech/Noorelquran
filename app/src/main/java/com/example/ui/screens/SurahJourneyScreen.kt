@@ -138,7 +138,7 @@ fun SurahJourneyScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
                     TextButton(onClick = { reload++ }) { Text("حاول مرة أخرى", color = palette.accent) }
                 }
             }
-            is NoorMainViewModel.JourneyState.Ready -> journeyItems(st.journey, meta.ayahCount, palette,
+            is NoorMainViewModel.JourneyState.Ready -> journeyItems(st.journey, meta.number, meta.ayahCount, palette,
                 onOpenAyah = { a -> viewModel.openAyah(surah, a); onOpenMushaf() },
                 onPlayRange = { f, t -> viewModel.playRange(surah, f, t, 1) },
                 onRefresh = { scope.launch { reload++ } })
@@ -149,6 +149,7 @@ fun SurahJourneyScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.journeyItems(
     j: SurahJourney,
+    surahNumber: Int,
     ayahCount: Int,
     palette: NoorPalette,
     onOpenAyah: (Int) -> Unit,
@@ -185,19 +186,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.journeyItems(
             }
         }
     }
-    if (j.asbab.isNotEmpty()) item {
-        Chapter("٣", "أسباب النزول", palette) {
-            j.asbab.forEach { c ->
-                Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Box(modifier = Modifier.width(3.dp).height(64.dp).background(palette.accent.copy(alpha = 0.6f)))
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text("الآيات ${com.example.domain.ArabicText.toArabicDigits(c.ayat)}", color = palette.accent, style = MaterialTheme.typography.labelLarge)
-                        Text(c.story, color = palette.text, style = MaterialTheme.typography.bodyMedium)
-                        if (c.source.isNotBlank()) Text("المصدر: ${c.source}", color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
+    // Occasions of revelation come from an authenticated book, never from the AI (which could invent reports).
+    item {
+        Chapter("٣", "أسباب النزول (الصحيحة)", palette) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var asbab by remember(surahNumber) { mutableStateOf<List<com.example.library.Sabab>?>(null) }
+            androidx.compose.runtime.LaunchedEffect(surahNumber) {
+                asbab = runCatching { com.example.library.AsbabStore.forSurah(context, surahNumber) }.getOrDefault(emptyList())
+            }
+            val list = asbab
+            when {
+                list == null -> Unit
+                list.isEmpty() -> Text("لم يثبت سبب نزول صحيح لآيات هذه السورة في «${com.example.library.AsbabStore.SOURCE}».", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                else -> list.forEach { c ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clickable { onOpenAyah(c.ayat.first()) }) {
+                        Box(modifier = Modifier.width(3.dp).height(64.dp).background(palette.accent.copy(alpha = 0.6f)))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text("الآيات ${c.ayat.joinToString("، ") { arabicNumber(it) }}", color = palette.accent, style = MaterialTheme.typography.labelLarge)
+                            Text(c.occasions.first(), color = palette.text, style = MaterialTheme.typography.bodyMedium, maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (c.occasions.size > 1) Text("و${arabicNumber(c.occasions.size - 1)} رواية أخرى — في «دراسة الآية»", color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
+            Text("المصدر: ${com.example.library.AsbabStore.SOURCE}", color = palette.textSecondary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
         }
     }
     if (j.places.isNotEmpty()) item {

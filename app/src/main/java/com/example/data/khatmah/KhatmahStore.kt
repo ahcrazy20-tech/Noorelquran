@@ -31,7 +31,11 @@ data class Khatmah(
     /** epochDay to pages completed that day. */
     val log: Map<Long, Int> = emptyMap(),
     val finishedAt: Long? = null,
-    val lastPage: Int = 0
+    val lastPage: Int = 0,
+    /** Exact place to continue from (the last ayah read or heard), 0 when unknown. */
+    val resumeSurah: Int = 0,
+    val resumeAyah: Int = 0,
+    val resumeAt: Long = 0L
 ) {
     val done: Int get() = pages.count { it == '1' }
     val remaining: Int get() = MUSHAF_PAGES - done
@@ -121,6 +125,7 @@ class KhatmahStore private constructor(context: Context) {
 
     /** Manual adjust: marks the next [count] uncovered pages. */
     fun advance(id: String, count: Int, now: Long = System.currentTimeMillis()) {
+        undoSnapshot = _all.value.firstOrNull { it.id == id }
         repeat(count.coerceIn(1, MUSHAF_PAGES)) {
             val cur = _all.value.firstOrNull { it.id == id } ?: return
             if (cur.isFinished) return
@@ -138,6 +143,65 @@ class KhatmahStore private constructor(context: Context) {
             _justFinished.value = updated
         }
         save(_all.value.map { if (it.id == k.id) updated else it })
+    }
+
+    /** Remembers the exact ayah reached in every active khatmah of [kind] (for "continue where I stopped"). */
+    fun setResume(kind: KhatmahKind, surah: Int, ayah: Int, now: Long = System.currentTimeMillis()) {
+        var changed = false
+        val next = _all.value.map { k ->
+            if (k.kind != kind || k.isFinished || (k.resumeSurah == surah && k.resumeAyah == ayah)) k
+            else { changed = true; k.copy(resumeSurah = surah, resumeAyah = ayah, resumeAt = now) }
+        }
+        if (changed) save(next)
+    }
+
+    /** The khatmah as it was before the last manual correction, for "undo". */
+    private var undoSnapshot: Khatmah? = null
+    val canUndo: Boolean get() = undoSnapshot != null
+
+    fun undoLastCorrection(): Boolean {
+        val snap = undoSnapshot ?: return false
+        undoSnapshot = null
+        save(_all.value.map { if (it.id == snap.id) snap else it })
+        return true
+    }
+
+    /**
+     * Manual correction: marks pages [from]..[to] as done (or not done). New pages count for today;
+     * removed pages are taken off the most recent days first, so the daily log stays truthful.
+     */
+    fun setPages(id: String, from: Int, to: Int, done: Boolean, now: Long = System.currentTimeMillis()) {
+        val k = _all.value.firstOrNull { it.id == id } ?: return
+        val lo = minOf(from, to).coerceIn(1, MUSHAF_PAGES)
+        val hi = maxOf(from, to).coerceIn(1, MUSHAF_PAGES)
+        val chars = k.pages.toCharArray()
+        var delta = 0
+        for (p in lo..hi) {
+            val was = chars[p - 1] == '1'
+            if (was != done) { chars[p - 1] = if (done) '1' else '0'; delta += if (done) 1 else -1 }
+        }
+        if (delta == 0) return
+        undoSnapshot = k
+        val today = epochDayOf(now)
+        val log = k.log.toMutableMap()
+        if (delta > 0) log[today] = (log[today] ?: 0) + delta
+        else {
+            var left = -delta
+            for (day in log.keys.sortedDescending()) {
+                if (left == 0) break
+                val take = minOf(left, log[day] ?: 0)
+                log[day] = (log[day] ?: 0) - take
+                left -= take
+            }
+            log.entries.removeAll { it.value <= 0 }
+        }
+        var updated = k.copy(pages = chars.concatToString(), log = log, lastPage = if (done) hi else k.lastPage)
+        updated = when {
+            updated.remaining == 0 && updated.finishedAt == null -> updated.copy(finishedAt = now).also { _justFinished.value = it }
+            updated.remaining > 0 && updated.finishedAt != null -> updated.copy(finishedAt = null)
+            else -> updated
+        }
+        save(_all.value.map { if (it.id == id) updated else it })
     }
 
     fun history(now: Long = System.currentTimeMillis()): KhatmahHistoryStats {
@@ -161,6 +225,7 @@ class KhatmahStore private constructor(context: Context) {
                 put("id", k.id); put("title", k.title); put("kind", k.kind.name)
                 put("start", k.startDay); put("target", k.targetDay); put("pages", k.pages)
                 put("last", k.lastPage)
+                put("rs", k.resumeSurah); put("ra", k.resumeAyah); put("rt", k.resumeAt)
                 k.finishedAt?.let { put("finished", it) }
                 put("log", JSONObject().apply { k.log.entries.sortedBy { it.key }.takeLast(400).forEach { put(it.key.toString(), it.value) } })
             })
@@ -183,7 +248,10 @@ class KhatmahStore private constructor(context: Context) {
                 pages = o.optString("pages").takeIf { it.length == MUSHAF_PAGES } ?: "0".repeat(MUSHAF_PAGES),
                 log = log,
                 finishedAt = if (o.has("finished")) o.optLong("finished") else null,
-                lastPage = o.optInt("last")
+                lastPage = o.optInt("last"),
+                resumeSurah = o.optInt("rs"),
+                resumeAyah = o.optInt("ra"),
+                resumeAt = o.optLong("rt")
             )
         }
     }

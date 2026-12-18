@@ -158,6 +158,16 @@ fun AdhanSettingsCard(viewModel: NoorMainViewModel, palette: NoorPalette) {
                 }
             }
         }
+        AlertSwitch("دقيقة تدبّر يومية", "آية اليوم مع وقفة تدبّر قصيرة ومقطع مرئي", alerts.tadabburEnabled, palette) { on ->
+            viewModel.updateAlerts { it.copy(tadabburEnabled = on) }
+        }
+        if (alerts.tadabburEnabled) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(6, 13, 17, 20, 21, 22).forEach { h ->
+                    AlertChip(hourLabel(h), alerts.tadabburHour == h, palette) { viewModel.updateAlerts { it.copy(tadabburHour = h) } }
+                }
+            }
+        }
         Button(
             onClick = viewModel::testAdhan,
             colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),

@@ -104,6 +104,11 @@ enum class NoorAlert(
         NoorGroup.QURAN, NotificationManager.IMPORTANCE_DEFAULT, true, null,
         NotificationCompat.CATEGORY_RECOMMENDATION, 0xFFF2B544.toInt(), "☀️", "briefing", 240
     ),
+    TADABBUR(
+        "noor_v2_tadabbur", "دقيقة تدبّر", "آية اليوم مع وقفة تدبّر قصيرة ومقطع مرئي",
+        NoorGroup.QURAN, NotificationManager.IMPORTANCE_DEFAULT, true, null,
+        NotificationCompat.CATEGORY_RECOMMENDATION, 0xFF5FB3A1.toInt(), "💡", "tadabbur", 180, snoozable = true
+    ),
     PLAYBACK(
         "noor_v2_playback", "التلاوة الجارية", "أزرار التحكم في التلاوة أثناء الاستماع",
         NoorGroup.QURAN, NotificationManager.IMPORTANCE_LOW, false, null,
