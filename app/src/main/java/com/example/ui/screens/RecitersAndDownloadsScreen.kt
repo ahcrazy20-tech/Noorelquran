@@ -130,6 +130,26 @@ fun RecitersAndDownloadsScreen(viewModel: NoorMainViewModel) {
             }
         }
 
+        item {
+            val continuous by viewModel.continuousRecitation.collectAsState()
+            NoorCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("تلاوة متصلة من غير تقطيع", style = MaterialTheme.typography.titleSmall, color = palette.text)
+                        Text(
+                            "الشيخ بيقرأ السورة متصلة زي ما سجّلها، والمصحف بيظلّل الآية والكلمة اللي بيقرأها ويقلب الصفحة لوحده. لو قفلتها هيرجع آية بآية.",
+                            style = MaterialTheme.typography.bodySmall, color = palette.textSecondary
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = continuous,
+                        onCheckedChange = { viewModel.setContinuousRecitation(it) },
+                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedThumbColor = palette.background, checkedTrackColor = palette.accent)
+                    )
+                }
+            }
+        }
+
         item { ListeningToolsCard(viewModel, palette) }
 
         item {
@@ -244,7 +264,10 @@ private fun ReciterCard(reciter: ReciterInfo, selected: Boolean, palette: NoorPa
         Column(modifier = Modifier.weight(1f)) {
             Text(reciter.nameArabic, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = palette.text)
             Text("${reciter.titleArabic} • ${reciter.country}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-            Pill(reciter.style, modifier = Modifier.padding(top = 4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill(reciter.style, modifier = Modifier.padding(top = 4.dp))
+                if (reciter.qdcId != null) Pill("تلاوة متصلة + متابعة الكلمة", modifier = Modifier.padding(top = 4.dp), emphasized = true)
+            }
         }
         if (selected) Icon(Icons.Default.CheckCircle, contentDescription = "القارئ المختار", tint = palette.accent)
     }

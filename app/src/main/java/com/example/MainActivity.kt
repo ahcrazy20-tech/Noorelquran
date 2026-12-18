@@ -225,6 +225,8 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     val nowPlaying by viewModel.nowPlaying.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val awaitingRepeat by viewModel.awaitingShadowRepeat.collectAsState()
+    val playClock by viewModel.playClock.collectAsState()
+    var showFullPlayer by rememberSaveable { mutableStateOf(false) }
     val reciter by viewModel.selectedReciter.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -368,7 +370,11 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     awaitingRepeat = awaitingRepeat,
                     onPlayPause = viewModel::togglePause,
                     onNextAfterRepeat = viewModel::completeShadowRepeatAndAdvance,
-                    onStop = viewModel::stopAudioPlayback
+                    onStop = viewModel::stopAudioPlayback,
+                    progress = playClock?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs },
+                    onPrevAyah = { viewModel.skipAyah(-1) },
+                    onNextAyah = { viewModel.skipAyah(1) },
+                    onOpen = { showFullPlayer = true }
                 )
                 NavigationBar(containerColor = palette.surface) {
                     NoorDestination.entries.forEach { item ->
@@ -427,6 +433,13 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 NoorDestination.AI_COMPANION.name -> AiQuranCompanionScreen(aiViewModel = aiViewModel, mainViewModel = viewModel)
                 else -> PrayerAndAdhkarScreen(viewModel = viewModel, onOpenMushaf = { destination = NoorDestination.MUSHAF })
             }
+        }
+        if (showFullPlayer && nowPlaying != null) {
+            com.example.ui.screens.FullPlayerSheet(
+                viewModel = viewModel,
+                onDismiss = { showFullPlayer = false },
+                onOpenMushaf = { go(NoorDestination.MUSHAF.name) }
+            )
         }
         if (khushu) {
             // Warm reading light: a soft amber wash that doesn't block touches.

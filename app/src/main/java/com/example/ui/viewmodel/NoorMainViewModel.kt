@@ -134,6 +134,18 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     val nowPlaying: StateFlow<NowPlaying?> = player.nowPlaying
     val isPlaying: StateFlow<Boolean> = player.isPlaying
     val awaitingShadowRepeat: StateFlow<Boolean> = player.awaitingRepeat
+    val nowWord: StateFlow<com.example.playback.NowWord?> = player.nowWord
+    val playClock: StateFlow<com.example.playback.PlayClock?> = player.clock
+    val isContinuousPlayback: StateFlow<Boolean> = player.isContinuous
+    val continuousRecitation: StateFlow<Boolean> = player.continuous
+    fun setContinuousRecitation(enabled: Boolean) {
+        player.setContinuous(enabled)
+        _statusBannerMessage.value = if (enabled) "التلاوة المتصلة: الشيخ هيقرأ السورة متصلة زي ما سجّلها، من غير تقطيع بين الآيات"
+            else "التلاوة آية بآية (ملف لكل آية)"
+    }
+    fun skipAyah(delta: Int) = player.skipAyah(delta)
+    fun seekRecitation(positionMs: Long) = player.seekTo(positionMs)
+    fun recitationClipBounds(): Pair<Long, Long>? = player.clipBounds()
 
     private val _shadowingMode = MutableStateFlow(false)
     val shadowingModeEnabled: StateFlow<Boolean> = _shadowingMode.asStateFlow()
@@ -227,7 +239,15 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
                 val v = store.verse(np.surah, np.ayah) ?: return@collect
                 if (store.page(v.page).lastOrNull()?.let { it.surah == v.surah && it.ayah == v.ayah } == true) {
                     khatmahStore.record(com.example.data.khatmah.KhatmahKind.LISTENING, v.page)
+                    // Reading along with the sheikh counts for the khatmah the session belongs to.
+                    _khatmahSession.value?.takeIf { v.page in it.fromPage..it.toPage }?.let { khatmahStore.record(it.kind, v.page) }
                 }
+            }
+        }
+        viewModelScope.launch {
+            player.finished.collect {
+                val sess = _khatmahSession.value ?: return@collect
+                _khatmahSession.value = sess.copy(finished = true)
             }
         }
         // One-time move of the old khatmah plans into the new smart khatmah system.
@@ -413,8 +433,10 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
                 globalNumber = v.globalNumber,
                 surahNameArabic = surahMeta(v.surah).nameArabic,
                 reciterNameArabic = reciter.nameArabic,
-                url = downloads.ayahUrl(reciter, v.globalNumber),
-                localFile = downloads.ayahFile(reciter.id, v.surah, v.ayah)
+                url = if (reciter.hasAyahFiles) downloads.ayahUrl(reciter, v.globalNumber) else "",
+                localFile = downloads.ayahFile(reciter.id, v.surah, v.ayah),
+                qdcId = reciter.qdcId,
+                surahFile = downloads.surahFile(reciter.id, v.surah)
             )
         }
     }
@@ -534,7 +556,10 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         if (isPlaying.value) player.pause() else player.resume()
     }
 
-    fun stopAudioPlayback() = player.stop()
+    fun stopAudioPlayback() {
+        _khatmahSession.value = null
+        player.stop()
+    }
 
     fun toggleShadowingMode() {
         val enabled = !_shadowingMode.value
@@ -1186,6 +1211,60 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun extendKhatmah(id: String, newTargetDay: Long) = khatmahStore.setTargetDay(id, newTargetDay)
     fun consumeKhatmahFinished() = khatmahStore.consumeFinished()
     fun khatmahHistory() = khatmahStore.history()
+
+    // ---- "Read with the sheikh": a khatmah wird recited on the mushaf page ----
+
+    data class KhatmahSession(
+        val khatmahId: String,
+        val title: String,
+        val kind: com.example.data.khatmah.KhatmahKind,
+        val fromPage: Int,
+        val toPage: Int,
+        val finished: Boolean = false
+    ) {
+        val pageCount: Int get() = toPage - fromPage + 1
+    }
+
+    private val _khatmahSession = MutableStateFlow<KhatmahSession?>(null)
+    val khatmahSession: StateFlow<KhatmahSession?> = _khatmahSession.asStateFlow()
+
+    /**
+     * Opens the mushaf on the khatmah's next page and the sheikh recites today's wird from there,
+     * continuously, page after page. The page follows the recitation (ayah + word highlighted) and
+     * each page counts for the khatmah as the sheikh finishes it.
+     */
+    fun startKhatmahSession(k: com.example.data.khatmah.Khatmah, pages: Int? = null) {
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val today = com.example.data.khatmah.epochDayOf(System.currentTimeMillis())
+            val left = (k.todayTarget(today) - k.doneToday(today)).coerceAtLeast(1)
+            val count = (pages ?: left).coerceIn(1, 604)
+            val from = k.nextPage.coerceIn(1, 604)
+            val to = (from + count - 1).coerceAtMost(604)
+            val verses = (from..to).flatMap { store.page(it) }
+            if (verses.isEmpty()) return@launch
+            setMushafDisplayMode(com.example.data.prefs.MushafDisplayMode.PAGE_BY_PAGE)
+            openPage(from)
+            _khatmahSession.value = KhatmahSession(k.id, k.title, k.kind, from, to)
+            val s = prefs.current
+            player.play(audioFor(verses), 0, 1, s.playbackSpeed, false)
+            _statusBannerMessage.value = "ورد «${k.title}»: ${count} ${if (count == 1) "صفحة" else "صفحات"} مع الشيخ ${selectedReciter.value.nameArabic} — من صفحة ${from} لـ ${to}"
+        }
+    }
+
+    fun stopKhatmahSession() {
+        _khatmahSession.value = null
+        player.stop()
+    }
+
+    fun dismissKhatmahSession() { _khatmahSession.value = null }
+
+    /** Continue the same khatmah for [pages] more pages after the wird is done. */
+    fun continueKhatmahSession(pages: Int) {
+        val sess = _khatmahSession.value ?: return
+        val k = khatmahStore.all.value.firstOrNull { it.id == sess.khatmahId } ?: return
+        startKhatmahSession(k, pages)
+    }
 
     private var readingPage = 0
     private var readingPageSince = 0L

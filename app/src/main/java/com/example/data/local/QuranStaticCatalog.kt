@@ -14,7 +14,8 @@ object QuranStaticCatalog {
             style = "مرتل خاشع",
             country = "الكويت",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy",
-            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.alafasy"
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.alafasy",
+            qdcId = 7
         ),
         ReciterInfo(
             id = "ar.abdulbasitmurattal",
@@ -23,7 +24,8 @@ object QuranStaticCatalog {
             style = "مرتل أصيل",
             country = "مصر",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.abdulbasitmurattal",
-            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/192/ar.abdulbasitmurattal"
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/192/ar.abdulbasitmurattal",
+            qdcId = 2
         ),
         ReciterInfo(
             id = "ar.husary",
@@ -32,7 +34,8 @@ object QuranStaticCatalog {
             style = "المصحف المرتل المتقن",
             country = "مصر",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.husary",
-            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.husary"
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.husary",
+            qdcId = 6
         ),
         ReciterInfo(
             id = "ar.minshawi",
@@ -41,7 +44,8 @@ object QuranStaticCatalog {
             style = "مرتل روحاني",
             country = "مصر",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.minshawi",
-            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.minshawi"
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.minshawi",
+            qdcId = 9
         ),
         ReciterInfo(
             id = "ar.mahermuaiqly",
@@ -59,7 +63,8 @@ object QuranStaticCatalog {
             style = "مرتل الحرم المكي",
             country = "السعودية",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.abdurrahmaansudais",
-            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/192/ar.abdurrahmaansudais"
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/192/ar.abdurrahmaansudais",
+            qdcId = 3
         ),
         ReciterInfo(
             id = "ar.saoodshuraym",
@@ -68,7 +73,8 @@ object QuranStaticCatalog {
             style = "مرتل متقن",
             country = "السعودية",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.saoodshuraym",
-            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/64/ar.saoodshuraym"
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/64/ar.saoodshuraym",
+            qdcId = 10
         ),
         ReciterInfo(
             id = "ar.ahmedajamy",
@@ -78,6 +84,66 @@ object QuranStaticCatalog {
             country = "السعودية",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.ahmedajamy",
             ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.ahmedajamy"
+        ),
+        ReciterInfo(
+            id = "qdc.yasserdossari",
+            nameArabic = "ياسر الدوسري",
+            titleArabic = "إمام وخطيب المسجد الحرام",
+            style = "مرتل الحرم المكي",
+            country = "السعودية",
+            surahAudioBaseUrl = "",
+            ayahAudioBaseUrl = "",
+            qdcId = 97
+        ),
+        ReciterInfo(
+            id = "ar.shaatree",
+            nameArabic = "أبو بكر الشاطري",
+            titleArabic = "تلاوة هادئة مؤثرة",
+            style = "مرتل",
+            country = "السعودية",
+            surahAudioBaseUrl = "",
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.shaatree",
+            qdcId = 4
+        ),
+        ReciterInfo(
+            id = "qdc.hanirifai",
+            nameArabic = "هاني الرفاعي",
+            titleArabic = "الصوت الشجي الخاشع",
+            style = "مرتل خاشع",
+            country = "السعودية",
+            surahAudioBaseUrl = "",
+            ayahAudioBaseUrl = "",
+            qdcId = 5
+        ),
+        ReciterInfo(
+            id = "qdc.abdulbasitmujawwad",
+            nameArabic = "عبد الباسط عبد الصمد (مجوّد)",
+            titleArabic = "روائع التجويد المصري",
+            style = "مجوّد",
+            country = "مصر",
+            surahAudioBaseUrl = "",
+            ayahAudioBaseUrl = "",
+            qdcId = 1
+        ),
+        ReciterInfo(
+            id = "qdc.husarymuallim",
+            nameArabic = "الحصري (المصحف المعلّم)",
+            titleArabic = "للتعلّم والترديد خلف الشيخ",
+            style = "معلّم",
+            country = "مصر",
+            surahAudioBaseUrl = "",
+            ayahAudioBaseUrl = "",
+            qdcId = 12
+        ),
+        ReciterInfo(
+            id = "qdc.khalifatunaiji",
+            nameArabic = "خليفة الطنيجي",
+            titleArabic = "تلاوة إماراتية ندية",
+            style = "مرتل",
+            country = "الإمارات",
+            surahAudioBaseUrl = "",
+            ayahAudioBaseUrl = "",
+            qdcId = 161
         )
     )
 

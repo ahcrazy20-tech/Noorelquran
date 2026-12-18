@@ -117,6 +117,7 @@ fun MushafPage(
     selectedAyahIds: Set<Int> = emptySet(),
     highlightedAyahs: Map<Int, Color> = emptyMap(),
     playingAyahIds: Set<Int> = emptySet(),
+    playingWord: (() -> Pair<Int, Int>?)? = null,
     onAyahClick: ((Ayah) -> Unit)? = null,
     onAyahLongClick: ((Ayah) -> Unit)? = null,
     onTajweedClick: ((TajweedHit) -> Unit)? = null,
@@ -141,6 +142,7 @@ fun MushafPage(
         selectedAyahIds = selectedAyahIds,
         highlightedAyahs = highlightedAyahs,
         playingAyahIds = playingAyahIds,
+        playingWord = playingWord,
         onAyahClick = onAyahClick,
         onAyahLongClick = onAyahLongClick,
         onTajweedClick = onTajweedClick,
@@ -168,6 +170,7 @@ fun MushafPage(
     selectedAyahIds: Set<Int> = emptySet(),
     highlightedAyahs: Map<Int, Color> = emptyMap(),
     playingAyahIds: Set<Int> = emptySet(),
+    playingWord: (() -> Pair<Int, Int>?)? = null,
     onAyahClick: ((Ayah) -> Unit)? = null,
     onAyahLongClick: ((Ayah) -> Unit)? = null,
     onTajweedClick: ((TajweedHit) -> Unit)? = null,
@@ -196,6 +199,7 @@ fun MushafPage(
             selectedAyahIds = selectedAyahIds,
             highlightedAyahs = highlightedAyahs,
             playingAyahIds = playingAyahIds,
+            playingWord = playingWord,
             onAyahClick = onAyahClick,
             onAyahLongClick = onAyahLongClick,
             onTajweedClick = onTajweedClick,
@@ -418,6 +422,7 @@ private fun MushafPageBody(
     selectedAyahIds: Set<Int>,
     highlightedAyahs: Map<Int, Color>,
     playingAyahIds: Set<Int>,
+    playingWord: (() -> Pair<Int, Int>?)?,
     onAyahClick: ((Ayah) -> Unit)?,
     onAyahLongClick: ((Ayah) -> Unit)?,
     onTajweedClick: ((TajweedHit) -> Unit)?,
@@ -439,6 +444,18 @@ private fun MushafPageBody(
         buildPageTokens(ayahs) { ayahMarkerText(it, reverseDigits) }
     }
     val ayahById = remember(ayahs) { ayahs.associateBy { it.id } }
+    // Word number (from 1) of every word token inside its ayah, to follow the reciter word by word.
+    val wordNumber = remember(tokens) {
+        val counters = HashMap<Int, Int>()
+        val out = HashMap<MushafToken, Int>()
+        // Only real words count (a standalone ۞ hizb sign is not a word), like Quran.com's numbering.
+        tokens.filter { !it.isEndMark && it.text.any(Char::isLetter) }.sortedWith(compareBy({ it.ayahId }, { it.charStart })).forEach { t ->
+            val n = (counters[t.ayahId] ?: 0) + 1
+            counters[t.ayahId] = n
+            out[t] = n
+        }
+        out
+    }
     val pageNumber = ayahs.firstOrNull()?.page
     val reference = remember(pageNumber) {
         pageNumber?.let { MushafLineIndex.forPage(context, it) }
@@ -544,6 +561,23 @@ private fun MushafPageBody(
                     runEnd = p
                 }
                 flush()
+            }
+
+            // ١أ) الكلمة اللي الشيخ بيقرأها دلوقتي — بتتقرا جوّه الرسم بس، فمفيش إعادة تركيب للصفحة.
+            playingWord?.invoke()?.let { (wordAyah, word) ->
+                if (word <= 0 || wordAyah !in playingAyahIds) return@let
+                drawing.verses.forEach { line ->
+                    line.tokens.forEach { p ->
+                        if (p.token.ayahId == wordAyah && !p.token.isEndMark && wordNumber[p.token] == word) {
+                            val pad = 2.dp.toPx()
+                            val topLeft = Offset(p.left - pad, line.bandTop + 1.dp.toPx())
+                            val boxSize = Size(p.width + pad * 2, line.bandBottom - line.bandTop - 2.dp.toPx())
+                            val r = CornerRadius(6.dp.toPx())
+                            drawRoundRect(colors.marker.copy(alpha = 0.20f), topLeft, boxSize, r)
+                            drawRoundRect(colors.marker.copy(alpha = 0.55f), topLeft, boxSize, r, style = Stroke(width = 1.2.dp.toPx()))
+                        }
+                    }
+                }
             }
 
             // ١ب) موضع الحكم المطلوب — إطار حوالين **الكلمة** بلون الحكم.
