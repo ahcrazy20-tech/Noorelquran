@@ -81,7 +81,8 @@ class DeepEnginesTest {
         assertNull(GroundedAssistant.parseRef("ما معنى الصبر"))
         val g = GroundedAssistant.prepare(context, "اكتر الايات المتشابه في القران", null, null)
         assertNotNull(g.directAnswer)
-        assertTrue(g.directAnswer!!.contains("تكذبان"))
+        // The first family listed is فبأي آلاء ربكما تكذبان (surah 55).
+        assertEquals(55, g.sources.first().surah)
         val bad = GroundedAssistant.unverifiedQuotes(
             context,
             "قال تعالى ﴿ٱللَّهُ لَاۤ إِلَـٰهَ إِلَّا هُوَ ٱلۡحَیُّ ٱلۡقَیُّومُ﴾ وقال ﴿إن الله يحب الصابرين في كل وقت وحين﴾"
