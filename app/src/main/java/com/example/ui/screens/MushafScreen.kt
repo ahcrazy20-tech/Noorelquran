@@ -1364,7 +1364,18 @@ private fun SimilarAyatSection(ref: AyahRef, viewModel: NoorMainViewModel, palet
     var similar by remember(ref) { mutableStateOf<List<com.example.data.quran.QuranVerse>?>(null) }
     LaunchedEffect(ref) { similar = viewModel.similarAyat(ref.surah, ref.ayah) }
     Spacer(modifier = Modifier.height(14.dp))
-    Text("آيات متشابهة (للحُفّاظ)", style = MaterialTheme.typography.titleSmall, color = palette.accent)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("آيات متشابهة (للحُفّاظ)", style = MaterialTheme.typography.titleSmall, color = palette.accent, modifier = Modifier.weight(1f))
+        Text(
+            "الفروق ملوّنة ←",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.accent,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                viewModel.saveReadingPosition(ref.surah, ref.ayah)
+                viewModel.navigate("mutashabihat")
+            }.padding(6.dp)
+        )
+    }
     val list = similar
     when {
         list == null -> CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(22.dp), color = palette.accent, strokeWidth = 2.dp)

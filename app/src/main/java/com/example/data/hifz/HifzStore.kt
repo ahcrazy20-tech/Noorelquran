@@ -6,10 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
-import kotlin.math.roundToInt
 
-/** Spaced-repetition card for one memorized mushaf page (SM-2 algorithm). */
+/** Spaced-repetition card for one memorized mushaf page (FSRS-5; older SM-2 cards are converted). */
 data class HifzCard(
     val page: Int,
     val ease: Double = 2.5,
@@ -17,21 +15,40 @@ data class HifzCard(
     val repetitions: Int = 0,
     val dueAt: Long = 0L,
     val lapses: Int = 0,
-    val lastReviewed: Long = 0L
-)
+    val lastReviewed: Long = 0L,
+    /** FSRS memory stability in days (0 = not reviewed with FSRS yet). */
+    val stability: Double = 0.0,
+    /** FSRS difficulty 1..10. */
+    val difficulty: Double = 5.0
+) {
+    /** Probability of recalling this page now (0..1). */
+    fun recall(now: Long = System.currentTimeMillis()): Double {
+        val s = if (stability > 0) stability else intervalDays.coerceAtLeast(1).toDouble()
+        if (lastReviewed <= 0L) return if (now < dueAt) 0.9 else 0.75
+        return com.example.deep.Fsrs.retrievability((now - lastReviewed) / 86_400_000.0, s)
+    }
+}
 
-enum class ReviewGrade(val arabicName: String, val quality: Int) {
-    FORGOT("نسيتها", 1),
-    HARD("صعبة", 3),
-    GOOD("جيدة", 4),
-    EASY("متقنة", 5)
+enum class ReviewGrade(val arabicName: String, val quality: Int, val fsrs: Int) {
+    FORGOT("نسيتها", 1, 1),
+    HARD("صعبة", 3, 2),
+    GOOD("جيدة", 4, 3),
+    EASY("متقنة", 5, 4);
+
+    companion object {
+        fun fromFsrs(g: Int): ReviewGrade = entries.firstOrNull { it.fsrs == g } ?: GOOD
+    }
 }
 
 data class HifzState(val cards: Map<Int, HifzCard>) {
     val memorizedPages: Int get() = cards.size
     fun due(now: Long = System.currentTimeMillis()): List<HifzCard> = cards.values.filter { it.dueAt <= now }.sortedBy { it.dueAt }
-    /** Strength 0..1 per page for the progress map. */
-    fun strength(page: Int): Float = cards[page]?.let { (it.intervalDays / 30f).coerceIn(0.15f, 1f) } ?: 0f
+    /** Strength 0..1 per page for the progress map: today's recall probability (FSRS). */
+    fun strength(page: Int): Float = cards[page]?.let { c ->
+        val r = c.recall().toFloat()
+        // 0.6 recall or less shows as weak; 0.97+ as solid.
+        ((r - 0.6f) / 0.37f).coerceIn(0.15f, 1f)
+    } ?: 0f
 }
 
 /** Local memorization tracker: which pages are memorized and when each should be reviewed. */
@@ -65,7 +82,8 @@ class HifzStore private constructor(context: Context) {
         cards.values.forEach { c ->
             json.put(c.page.toString(), JSONObject()
                 .put("e", c.ease).put("i", c.intervalDays).put("r", c.repetitions)
-                .put("d", c.dueAt).put("l", c.lapses).put("t", c.lastReviewed))
+                .put("d", c.dueAt).put("l", c.lapses).put("t", c.lastReviewed)
+                .put("s", c.stability).put("df", c.difficulty))
         }
         prefs.edit().putString("cards", json.toString()).apply()
     }
@@ -76,33 +94,39 @@ class HifzStore private constructor(context: Context) {
             val o = json.getJSONObject(key)
             key.toInt() to HifzCard(
                 page = key.toInt(), ease = o.optDouble("e", 2.5), intervalDays = o.optInt("i"),
-                repetitions = o.optInt("r"), dueAt = o.optLong("d"), lapses = o.optInt("l"), lastReviewed = o.optLong("t")
+                repetitions = o.optInt("r"), dueAt = o.optLong("d"), lapses = o.optInt("l"), lastReviewed = o.optLong("t"),
+                stability = o.optDouble("s", 0.0), difficulty = o.optDouble("df", 5.0)
             )
         }
     }.getOrDefault(emptyMap())
 
     companion object {
-        /** SM-2: the better you remember, the longer until the next review. */
+        /** Desired probability of still remembering a page when its review comes. */
+        const val TARGET_RETENTION = 0.9
+
+        /**
+         * FSRS-5: the next review lands when the chance of remembering the page drops to 90%.
+         * Cards made with the old SM-2 scheduler start from their current interval.
+         */
         fun schedule(card: HifzCard, grade: ReviewGrade, now: Long): HifzCard {
-            val q = grade.quality
-            val ease = max(1.3, card.ease + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)))
-            val (reps, interval, lapses) = if (q < 3) {
-                Triple(0, 1, card.lapses + 1)
-            } else {
-                val r = card.repetitions + 1
-                val i = when (r) {
-                    1 -> 1
-                    2 -> if (q == 5) 4 else 3
-                    else -> (card.intervalDays * ease * (if (q == 3) 0.8 else if (q == 5) 1.15 else 1.0)).roundToInt().coerceAtLeast(card.intervalDays + 1)
-                }
-                Triple(r, i.coerceAtMost(180), card.lapses)
+            val g = grade.fsrs
+            val memory = when {
+                card.stability > 0 -> com.example.deep.Fsrs.Memory(card.stability, card.difficulty)
+                card.lastReviewed > 0 && card.intervalDays > 0 ->
+                    com.example.deep.Fsrs.Memory(card.intervalDays.toDouble(), (11.0 - card.ease * 2.4).coerceIn(1.0, 10.0))
+                else -> null
             }
+            val elapsed = if (card.lastReviewed > 0) (now - card.lastReviewed) / 86_400_000.0 else 0.0
+            val next = if (memory == null) com.example.deep.Fsrs.initial(g) else com.example.deep.Fsrs.next(memory, g, elapsed)
+            val interval = com.example.deep.Fsrs.interval(next.stability, TARGET_RETENTION, maxDays = 365)
             return card.copy(
-                ease = ease,
+                ease = card.ease,
                 intervalDays = interval,
-                repetitions = reps,
-                lapses = lapses,
+                repetitions = if (g == 1) 0 else card.repetitions + 1,
+                lapses = if (g == 1) card.lapses + 1 else card.lapses,
                 lastReviewed = now,
+                stability = next.stability,
+                difficulty = next.difficulty,
                 dueAt = now + TimeUnit.DAYS.toMillis(interval.toLong()) - TimeUnit.HOURS.toMillis(2)
             )
         }

@@ -45,7 +45,9 @@ data class LocalModelSpec(
     val url: String,
     val approxBytes: Long,
     /** Minimum total RAM (bytes) we recommend for this model. */
-    val minRamBytes: Long
+    val minRamBytes: Long,
+    /** Hugging Face repo to look the file up in when [url] is blank (the file name changes between releases). */
+    val repo: String? = null
 )
 
 object LocalModels {
@@ -58,7 +60,18 @@ object LocalModels {
         approxBytes = 1_600_000_000L,
         minRamBytes = 5_000_000_000L
     )
-    val all = listOf(QWEN_1_5B)
+    /** Qwen 3 (1.7B): newer and noticeably better at Arabic and reasoning; same LiteRT-LM runtime. */
+    val QWEN3_1_7B = LocalModelSpec(
+        id = "qwen3-1.7b",
+        title = "Qwen 3 (1.7B) • أقوى في العربي",
+        description = "أحدث وأذكى في الفهم بالعربي والاستدلال. حوالي ٢ جيجا، يحتاج موبايل رامات ٨ جيجا أو أكثر.",
+        fileName = "Qwen3-1.7B.litertlm",
+        url = "",
+        approxBytes = 1_900_000_000L,
+        minRamBytes = 7_000_000_000L,
+        repo = "litert-community/Qwen3-1.7B"
+    )
+    val all = listOf(QWEN_1_5B, QWEN3_1_7B)
 }
 
 /**
@@ -190,7 +203,8 @@ class LocalAi private constructor(context: Context) {
                     return@launch
                 }
                 _status.value = Status.Downloading(have, total)
-                val request = Request.Builder().url(spec.url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+                val url = spec.url.ifBlank { resolveUrl(spec) }
+                val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
                 http.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("الخادم رد بـ ${resp.code}")
                     val body = resp.body ?: throw IllegalStateException("رد فاضي من الخادم")
@@ -222,7 +236,8 @@ class LocalAi private constructor(context: Context) {
                     if (!isActive) return@launch
                     if (total > 0 && done < total) throw IllegalStateException("التنزيل اتقطع، اضغط استكمال")
                     // A cut download must never be loaded (a broken model file crashes the native loader).
-                    if (done < spec.approxBytes * 9 / 10) throw IllegalStateException("الملف المتنزّل ناقص، اضغط استكمال")
+                    val expected = if (total > 0) total else spec.approxBytes
+                    if (done < expected * 9 / 10) throw IllegalStateException("الملف المتنزّل ناقص، اضغط استكمال")
                 }
                 val target = File(dir, spec.fileName)
                 if (!part.renameTo(target)) throw IllegalStateException("تعذر حفظ ملف الموديل")
@@ -235,6 +250,36 @@ class LocalAi private constructor(context: Context) {
                 Log.w(TAG, "download failed", e)
                 _status.value = Status.Paused(part.length(), total, e.message ?: "تعذر التنزيل")
             }
+        }
+    }
+
+    /** Finds the .litertlm file of [spec] in its Hugging Face repo (prefers the 4096-token, 8-bit build). */
+    private fun resolveUrl(spec: LocalModelSpec): String {
+        val repo = spec.repo ?: throw IllegalStateException("لا يوجد رابط للموديل")
+        val body = http.newCall(Request.Builder().url("https://huggingface.co/api/models/$repo").build()).execute().use { r ->
+            if (!r.isSuccessful) throw IllegalStateException("تعذر الوصول لصفحة الموديل (${r.code})")
+            r.body?.string().orEmpty()
+        }
+        val siblings = JSONObject(body).optJSONArray("siblings") ?: throw IllegalStateException("صفحة الموديل فاضية")
+        val files = (0 until siblings.length()).mapNotNull { siblings.optJSONObject(it)?.optString("rfilename") }
+            .filter { it.endsWith(".litertlm") && !it.contains('/') }
+        val pick = files.sortedByDescending { f ->
+            (if (f.contains("ekv4096")) 4 else 0) + (if (f.contains("q8")) 2 else 0) + (if (f.contains("multi-prefill")) 1 else 0) -
+                (if (f.contains("web", true) || f.contains("ekv1280")) 5 else 0)
+        }.firstOrNull() ?: throw IllegalStateException("مفيش ملف ‎.litertlm‎ في صفحة الموديل")
+        return "https://huggingface.co/$repo/resolve/main/$pick?download=true"
+    }
+
+    /** Switches the phone model: the old file is deleted and the new one downloads. */
+    fun chooseModel(next: LocalModelSpec) {
+        if (next.id == spec.id && (isReady || _status.value is Status.Downloading)) return
+        downloadJob?.cancel()
+        scope.launch {
+            unload()
+            dir.listFiles()?.forEach { it.delete() }
+            prefs.edit().putString(KEY_MODEL, next.id).remove(KEY_TOTAL).apply()
+            _status.value = Status.NotDownloaded
+            startDownload()
         }
     }
 
@@ -449,14 +494,17 @@ class LocalAi private constructor(context: Context) {
             body = body.take(MAX_PROMPT_CHARS / 3) + "\n…\n" + body.takeLast(MAX_PROMPT_CHARS * 2 / 3)
         }
         val lang = if (wantsArabic(prompt)) "\n- أجب باللغة العربية دائماً." else ""
-        return "التعليمات:\n$head$lang\n\n$body"
+        return "التعليمات:\n$head$lang\n\n$body" + noThink()
     }
 
     private fun shortPrompt(system: String, prompt: String): String {
         val question = prompt.substringAfterLast("سؤالي:", prompt.substringAfterLast("سؤال المستخدم:", prompt)).trim().takeLast(800)
         val json = if (system.contains("JSON")) " وأرجع كائن JSON صالحاً فقط" else ""
-        return "أنت معلم قرآني. أجب بالعربية الفصحى باختصار ووضوح$json عن الطلب التالي:\n$question"
+        return "أنت معلم قرآني. أجب بالعربية الفصحى باختصار ووضوح$json عن الطلب التالي:\n$question" + noThink()
     }
+
+    /** Qwen 3 thinks aloud by default; this switch asks it to answer directly. */
+    private fun noThink(): String = if (modelFile()?.name?.contains("qwen3", ignoreCase = true) == true) "\n/no_think" else ""
 
     private fun wantsArabic(s: String): Boolean = s.any { it in '\u0600'..'\u06FF' }
 

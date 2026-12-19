@@ -272,6 +272,8 @@ private fun AiChatScreen(
         }
     }
     val contextToSend = if (useReadingContext) readingContext else null
+    val refSurah = if (useReadingContext) currentAyah?.surahNumber else null
+    val refAyah = if (useReadingContext) currentAyah?.numberInSurah else null
 
     val chosen = ai.availableModels().firstOrNull { it.key == ai.preferredModelKey }
     val itemCount = messages.size + 2
@@ -357,7 +359,7 @@ private fun AiChatScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(QUICK_PROMPTS) { prompt ->
                         AssistChip(
-                            onClick = { if (!isGenerating) aiViewModel.sendChatMessage(prompt, contextToSend) },
+                            onClick = { if (!isGenerating) aiViewModel.sendChatMessage(prompt, contextToSend, refSurah, refAyah) },
                             label = { Text(prompt, style = MaterialTheme.typography.labelMedium) },
                             colors = AssistChipDefaults.assistChipColors(labelColor = palette.accent)
                         )
@@ -369,7 +371,8 @@ private fun AiChatScreen(
                     message = message,
                     palette = palette,
                     isLastAnswer = !message.isUser && message == messages.lastOrNull() && message.id != "welcome",
-                    onRegenerate = { aiViewModel.regenerateLast(contextToSend) }
+                    onRegenerate = { aiViewModel.regenerateLast(contextToSend, refSurah, refAyah) },
+                    onOpenAyah = { s, a -> mainViewModel.openAyah(s, a); mainViewModel.navigate("MUSHAF") }
                 )
             }
         }
@@ -409,7 +412,7 @@ private fun AiChatScreen(
                 onClick = {
                     if (isGenerating) aiViewModel.stopGenerating()
                     else if (input.isNotBlank()) {
-                        aiViewModel.sendChatMessage(input, contextToSend)
+                        aiViewModel.sendChatMessage(input, contextToSend, refSurah, refAyah)
                         input = ""
                     }
                 },
@@ -434,7 +437,7 @@ private fun AiChatScreen(
 }
 
 @Composable
-private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswer: Boolean, onRegenerate: () -> Unit) {
+private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswer: Boolean, onRegenerate: () -> Unit, onOpenAyah: (Int, Int) -> Unit = { _, _ -> }) {
     val clipboard = LocalClipboardManager.current
     val shape = if (message.isUser) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (message.isUser) Arrangement.Start else Arrangement.End) {
@@ -456,6 +459,17 @@ private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswe
                 }
             } else {
                 MarkdownText(markdown = message.text, color = palette.text)
+                if (message.unverified.isNotEmpty()) {
+                    Text(
+                        "⚠️ تنبيه: هذا النص ليس مطابقاً لنص المصحف، لا تعتمد عليه: " + message.unverified.joinToString(" • ") { "«${it.take(80)}»" },
+                        color = palette.error,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                if (message.sources.isNotEmpty() && !message.isStreaming) {
+                    com.example.ui.deep.SourcesRow(message.sources, palette, onOpenAyah)
+                }
                 if (!message.isStreaming && message.id != "welcome") {
                     HorizontalDivider(color = palette.accent.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -491,6 +491,12 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         player.play(audioFor(verses), (ayah - 1).coerceIn(0, verses.lastIndex), s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value)
     }
 
+    /** Plays one ayah once (accessible reader). */
+    fun playOneAyah(surah: Int, ayah: Int) {
+        val v = store.verse(surah, ayah) ?: return
+        player.play(audioFor(listOf(v)), 0, 1, prefs.current.playbackSpeed, false)
+    }
+
     /** Plays one ayah only (repeated N times when repeat is on). */
     fun playAyah(ayah: AyahItem) {
         val v = store.verse(ayah.surahNumber, ayah.numberInSurah) ?: return
