@@ -75,7 +75,8 @@ import com.example.util.configureAppCheck
 
 private val OVERLAYS = setOf(
     "settings", "stats", "journey", "camera", "khatmat", "ask", "topics",
-    "audio", "tadabbur", "journal", "books", "riwayat", "backup"
+    "audio", "tadabbur", "journal", "books", "riwayat", "backup",
+    "mutashabihat", "shazam", "review", "compare", "galaxy", "a11y"
 )
 
 private val OVERLAY_TITLES = mapOf(
@@ -91,10 +92,22 @@ private val OVERLAY_TITLES = mapOf(
     "journal" to "دفتر التدبّر",
     "books" to "مكتبة التفاسير",
     "riwayat" to "القراءات والروايات",
-    "backup" to "النسخ الاحتياطي"
+    "backup" to "النسخ الاحتياطي",
+    "mutashabihat" to "محرك المتشابهات",
+    "shazam" to "ما هذه الآية؟",
+    "review" to "المراجعة الذكية",
+    "compare" to "مقارنة القراء",
+    "galaxy" to "مجرة القرآن",
+    "a11y" to "القارئ الميسّر"
 )
 
 private val MORE_MENU = listOf(
+    "shazam" to "🎙️ ما هذه الآية؟ (شازام القرآن)",
+    "mutashabihat" to "🔀 محرك المتشابهات",
+    "review" to "🧠 المراجعة الذكية وخريطة الضعف",
+    "compare" to "🎧 مقارنة القراء كلمة بكلمة",
+    "galaxy" to "🌌 مجرة القرآن",
+    "a11y" to "♿ القارئ الميسّر",
     "khatmat" to "ختماتي الذكية",
     "audio" to "📻 الإذاعات والبث المباشر",
     "tadabbur" to "💡 دقيقة تدبّر",
@@ -204,6 +217,10 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     val aiViewModel: QuranAiCompanionViewModel = viewModel()
     val library: com.example.ui.library.LibraryViewModel = viewModel()
     LaunchedEffect(library) { library.playAppSurah = { r, s -> viewModel.playSurahWith(r, s) } }
+    val deep: com.example.ui.deep.DeepViewModel = viewModel()
+    LaunchedEffect(deep) { deep.onFollow = { v -> viewModel.openAyah(v.surah, v.ayah) } }
+    val deepSettings by deep.settings.collectAsState()
+    val appSettings by viewModel.settings.collectAsState()
     val context = LocalContext.current
     val palette = LocalNoorPalette.current
 
@@ -239,6 +256,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     // Khatmah completed: celebrate with the dua and the certificate.
     val finishedKhatmah by viewModel.khatmahJustFinished.collectAsState()
     finishedKhatmah?.let { k -> com.example.ui.screens.KhatmahCompletedDialog(k, palette, onDismiss = viewModel::consumeKhatmahFinished) }
+    LaunchedEffect(finishedKhatmah) { if (finishedKhatmah != null) com.example.deep.Haptics.play(context, com.example.deep.Haptics.Kind.MILESTONE) }
 
     // Khushu mode: keep the screen on (the warm light is drawn over the content below).
     val khushu by viewModel.khushu.collectAsState()
@@ -269,6 +287,15 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         snackbarHostState.showSnackbar(message)
     }
     val stream by library.stream.collectAsState()
+
+    // Sajdah ayah reached in a recitation: a gentle "bow" vibration and a note.
+    LaunchedEffect(nowPlaying) {
+        val np = nowPlaying ?: return@LaunchedEffect
+        if (viewModel.verse(np.surah, np.ayah)?.sajda == true) {
+            com.example.deep.Haptics.play(context, com.example.deep.Haptics.Kind.SAJDAH)
+            snackbarHostState.showSnackbar("۩ موضع سجدة تلاوة")
+        }
+    }
 
     // Android 13+: ask once for notification permission so adhan / adhkar alerts can be shown.
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -453,7 +480,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             .padding(padding)
         AnimatedContent(
             targetState = overlay ?: destination.name,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = { com.example.ui.deep.noorScreenTransition(this, OVERLAYS) },
             label = "destination",
             modifier = contentModifier
         ) { target ->
@@ -474,7 +501,17 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 "books" -> com.example.ui.library.BooksLibraryScreen(library)
                 "riwayat" -> com.example.ui.library.RiwayatScreen(library)
                 "backup" -> com.example.ui.library.BackupScreen(library)
-                NoorDestination.MUSHAF.name -> MushafScreen(
+                "mutashabihat" -> com.example.ui.deep.MutashabihatScreen(deep, appSettings.lastSurah, appSettings.lastAyah, onOpenAyah = { s, a -> viewModel.openAyah(s, a); go(NoorDestination.MUSHAF.name) })
+                "shazam" -> com.example.ui.deep.ShazamScreen(deep, onOpenAyah = { s, a -> viewModel.openAyah(s, a); go(NoorDestination.MUSHAF.name) })
+                "review" -> com.example.ui.deep.SmartReviewScreen(deep, appSettings.lastPage, onOpenAyah = { s, a -> viewModel.openAyah(s, a); go(NoorDestination.MUSHAF.name) })
+                "compare" -> com.example.ui.deep.ReciterCompareScreen(deep, appSettings.lastSurah, appSettings.lastAyah)
+                "galaxy" -> com.example.ui.deep.GalaxyScreen(
+                    deep,
+                    currentGlobal = viewModel.verse(appSettings.lastSurah, appSettings.lastAyah)?.globalNumber ?: 0,
+                    onOpenAyah = { s, a -> viewModel.openAyah(s, a); go(NoorDestination.MUSHAF.name) }
+                )
+                "a11y" -> com.example.ui.deep.AccessibleReaderScreen(viewModel, deep)
+                NoorDestination.MUSHAF.name -> if (deepSettings.accessibleMode) com.example.ui.deep.AccessibleReaderScreen(viewModel, deep) else MushafScreen(
                     viewModel = viewModel,
                     onAskAi = { surahName, ayahNumber, text ->
                         aiViewModel.analyzeAyahStructured(surahName, ayahNumber, text)
@@ -498,6 +535,10 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 onOpenMushaf = { go(NoorDestination.MUSHAF.name) }
             )
         }
+        com.example.ui.deep.AmbientSky(
+            enabled = deepSettings.timeOfDayColors && overlay != "galaxy" && !(deepSettings.accessibleMode && overlay == null && destination == NoorDestination.MUSHAF),
+            isDark = palette.isDark
+        )
         if (khushu) {
             // Warm reading light: a soft amber wash that doesn't block touches.
             androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {

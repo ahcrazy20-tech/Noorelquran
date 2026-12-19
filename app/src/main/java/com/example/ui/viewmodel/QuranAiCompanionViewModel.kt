@@ -29,7 +29,11 @@ data class AiChatMessage(
     val text: String,
     val isStreaming: Boolean = false,
     /** Model that wrote this answer, e.g. "Google Gemini • gemini-2.5-pro". */
-    val modelLabel: String? = null
+    val modelLabel: String? = null,
+    /** Numbered sources the answer was grounded in (ayat, tafsir, asbab, hadith). */
+    val sources: List<com.example.deep.AiSource> = emptyList(),
+    /** Quotes in the answer that are not in the mushaf text. */
+    val unverified: List<String> = emptyList()
 )
 
 data class StructuredAyahInsight(
@@ -189,29 +193,78 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
      * Sends a question. [readingContext] (current ayah and its tafsir) is attached invisibly so the
      * answer is grounded in what the user is reading.
      */
-    fun sendChatMessage(userPrompt: String, readingContext: String? = null) {
+    fun sendChatMessage(userPrompt: String, readingContext: String? = null, readingSurah: Int? = null, readingAyah: Int? = null) {
         val cleanPrompt = userPrompt.trim()
         if (cleanPrompt.isEmpty() || _isGeneratingChat.value) return
         val attempts = store.current.attemptOrder()
         val localUsable = localAi.isReady
-        if (attempts.isEmpty() && !localUsable) {
-            _chatError.value = NO_KEY_MESSAGE
-            return
-        }
         val localFirst = localUsable && (localAi.preferLocal.value || attempts.isEmpty() || !LocalAi.isOnline(getApplication()))
         _chatError.value = null
         val history = _messages.value.filter { it.id != "welcome" && it.text.isNotBlank() }.takeLast(24)
             .map { AiTurn(it.isUser, it.text) }
-        val promptForModel = if (readingContext.isNullOrBlank()) cleanPrompt
-        else "سياق القراءة الحالية:\n$readingContext\n\nسؤالي: $cleanPrompt"
 
         val now = System.currentTimeMillis()
         val assistantId = "a_$now"
         _messages.value = _messages.value + AiChatMessage("u_$now", true, cleanPrompt) +
-            AiChatMessage(assistantId, false, "", isStreaming = true)
+            AiChatMessage(assistantId, false, "", isStreaming = true, modelLabel = "بيدوّر في المصادر…")
         _isGeneratingChat.value = true
 
         chatJob = viewModelScope.launch {
+            // Ground the answer first: verified data from the phone, or numbered sources to cite.
+            val grounding = try {
+                com.example.deep.GroundedAssistant.prepare(getApplication(), cleanPrompt, readingSurah, readingAyah)
+            } catch (e: CancellationException) {
+                _messages.value = _messages.value.filterNot { it.id == assistantId }
+                _isGeneratingChat.value = false
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "grounding failed", e)
+                null
+            }
+            val direct = grounding?.directAnswer
+            if (direct != null) {
+                updateMessage(assistantId) {
+                    it.copy(text = direct, isStreaming = false, modelLabel = "من نص المصحف على جهازك • بدون تخمين", sources = grounding?.sources.orEmpty())
+                }
+                _isGeneratingChat.value = false
+                return@launch
+            }
+            if (attempts.isEmpty() && !localUsable) {
+                _messages.value = _messages.value.filterNot { it.id == assistantId }
+                _chatError.value = NO_KEY_MESSAGE
+                _isGeneratingChat.value = false
+                return@launch
+            }
+            val sourcesBlock = grounding?.contextBlock.orEmpty()
+            val sources = grounding?.sources.orEmpty()
+            updateMessage(assistantId) { it.copy(sources = sources) }
+            val promptForModel = buildString {
+                if (sourcesBlock.isNotBlank()) append(sourcesBlock).append("\n\n")
+                if (!readingContext.isNullOrBlank()) append("سياق القراءة الحالية:\n").append(readingContext).append("\n\nسؤالي: ").append(cleanPrompt)
+                else append("سؤالي: ").append(cleanPrompt)
+            }
+            runChat(assistantId, attempts, localUsable, localFirst, history, promptForModel)
+            // Check every quoted ayah against the mushaf.
+            val answer = _messages.value.firstOrNull { it.id == assistantId }?.text.orEmpty()
+            if (answer.isNotBlank()) {
+                val bad = runCatching { com.example.deep.GroundedAssistant.unverifiedQuotes(getApplication(), answer) }.getOrDefault(emptyList())
+                if (bad.isNotEmpty()) updateMessage(assistantId) { it.copy(unverified = bad) }
+            }
+        }
+    }
+
+    private suspend fun runChat(
+        assistantId: String,
+        attempts: List<AiModel>,
+        localUsable: Boolean,
+        localFirst: Boolean,
+        history: List<AiTurn>,
+        promptForModel: String
+    ) {
+        val grounded = promptForModel.startsWith("المصادر")
+        val sys = if (grounded) systemPrompt + com.example.deep.GroundedAssistant.CITE_RULES else systemPrompt
+        val localSys = if (grounded) localSystemPrompt + com.example.deep.GroundedAssistant.CITE_RULES else localSystemPrompt
+        run {
             val failures = mutableListOf<String>()
             val skippedProviders = mutableSetOf<AiProvider>()
             var answered = false
@@ -221,7 +274,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
                 var latest = ""
                 return try {
                     val text = withTimeout(LOCAL_CHAT_TIMEOUT_MS) {
-                        localAi.generate(localSystemPrompt, localPrompt(history, promptForModel)) { t ->
+                        localAi.generate(localSys, localPrompt(history, promptForModel)) { t ->
                             latest = t
                             updateMessage(assistantId) { it.copy(text = t) }
                         }
@@ -250,7 +303,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
                     updateMessage(assistantId) { it.copy(text = "", isStreaming = true, modelLabel = label) }
                     try {
                         withTimeout(150_000L) {
-                            AiClient.streamChat(model, key, systemPrompt, history + AiTurn(true, promptForModel)) { delta ->
+                            AiClient.streamChat(model, key, sys, history + AiTurn(true, promptForModel)) { delta ->
                                 buffer.append(delta)
                                 val text = buffer.toString()
                                 updateMessage(assistantId) { it.copy(text = text) }
@@ -301,11 +354,9 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
     private fun localPrompt(history: List<AiTurn>, prompt: String): String {
         // The on-device model has a small context: keep the reading context and history short and
         // put the question last, clearly labelled.
-        val shortPrompt = if (prompt.startsWith("سياق القراءة الحالية:")) {
-            val ctx = prompt.substringBefore("\n\nسؤالي:").take(700)
-            val q = prompt.substringAfter("\n\nسؤالي:", prompt).trim()
-            "$ctx\n\nسؤال المستخدم: $q"
-        } else "سؤال المستخدم: $prompt"
+        val q = prompt.substringAfterLast("سؤالي:", prompt).trim()
+        val ctx = prompt.substringBeforeLast("سؤالي:", "").trim().take(1500)
+        val shortPrompt = if (ctx.isBlank()) "سؤال المستخدم: $q" else "$ctx\n\nسؤال المستخدم: $q"
         val recent = history.takeLast(4)
         if (recent.isEmpty()) return shortPrompt
         val past = recent.joinToString("\n") { (if (it.isUser) "المستخدم: " else "المساعد: ") + it.text.take(300) }
@@ -322,12 +373,12 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
     }
 
     /** Asks the same question again (for example with another model). */
-    fun regenerateLast(readingContext: String? = null) {
+    fun regenerateLast(readingContext: String? = null, readingSurah: Int? = null, readingAyah: Int? = null) {
         if (_isGeneratingChat.value) return
         val lastUser = _messages.value.lastOrNull { it.isUser } ?: return
         val index = _messages.value.indexOf(lastUser)
         _messages.value = _messages.value.take(index)
-        sendChatMessage(lastUser.text, readingContext)
+        sendChatMessage(lastUser.text, readingContext, readingSurah, readingAyah)
     }
 
     private fun updateMessage(id: String, transform: (AiChatMessage) -> AiChatMessage) {

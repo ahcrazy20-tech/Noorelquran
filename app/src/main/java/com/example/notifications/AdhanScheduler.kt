@@ -175,6 +175,7 @@ object AdhanScheduler {
         NoorNotifications.ensureChannels(app)
         SalawatReminder.schedule(app)
         runCatching { com.example.widget.NoorWidgets.updateAll(app) }
+        runCatching { com.example.deep.LivePrayer.schedule(app) }
         val settings = NoorPreferences.get(app).current
         val place = settings.place ?: return
         val tz = TimeZone.getTimeZone(place.timeZoneId)

@@ -115,6 +115,8 @@ fun SettingsScreen(viewModel: NoorMainViewModel) {
             }
         }
 
+        item { com.example.ui.deep.DeepSettingsCard(palette, onOpenAccessible = { viewModel.navigate("a11y") }) }
+
         // ---------- Reading ----------
         item {
             NoorCard {

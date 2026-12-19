@@ -31,6 +31,11 @@ class VerseTiming(
         return current
     }
 
+    /** Every word as (index from 1, start ms, end ms), in order. */
+    fun wordSpans(): List<Triple<Int, Long, Long>> = (0 until words.size / 3).map { k ->
+        Triple(words[k * 3].toInt(), words[k * 3 + 1], words[k * 3 + 2])
+    }
+
     /** Start of word [index] (1-based), or the ayah start when unknown. */
     fun wordStart(index: Int): Long {
         var i = 0

@@ -89,6 +89,13 @@ class NoorSmokeTest {
             compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
             compose.waitForIdle()
         }
+        // v3.4 pages (shazam is opened but never starts the microphone here).
+        listOf("mutashabihat", "shazam", "review", "compare", "galaxy", "a11y").forEach { key ->
+            compose.onNodeWithTag("open_more").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
         compose.onNodeWithTag("nav_mushaf").performClick()
         compose.waitForIdle()
         // The printed-page mushaf and its index open.

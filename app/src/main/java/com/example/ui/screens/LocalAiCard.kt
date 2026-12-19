@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -74,6 +76,24 @@ fun LocalAiCard(palette: NoorPalette, showSpeech: Boolean = true) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 4.dp)
         )
+        // Model choice: Qwen 2.5 (lighter) or Qwen 3 (stronger in Arabic).
+        Text("اختار الموديل:", color = palette.accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+        com.example.data.ai.LocalModels.all.forEach { m ->
+            val chosen = local.spec.id == m.id
+            Column(
+                Modifier.fillMaxWidth().padding(top = 6.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .background(if (chosen) palette.accent.copy(alpha = 0.16f) else palette.surface)
+                    .clickable(enabled = !chosen) {
+                        message = "جارٍ التحويل إلى ${m.title}… الموديل القديم هيتمسح والجديد هيتنزل."
+                        local.chooseModel(m)
+                    }
+                    .padding(10.dp)
+            ) {
+                Text((if (chosen) "● " else "○ ") + m.title, color = if (chosen) palette.accent else palette.text, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(m.description, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         val ram = local.totalRamBytes()
         if (ram in 1 until local.spec.minRamBytes) {
             Text(
