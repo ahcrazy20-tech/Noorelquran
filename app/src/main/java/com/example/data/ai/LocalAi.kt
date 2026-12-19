@@ -236,7 +236,8 @@ class LocalAi private constructor(context: Context) {
                     if (!isActive) return@launch
                     if (total > 0 && done < total) throw IllegalStateException("التنزيل اتقطع، اضغط استكمال")
                     // A cut download must never be loaded (a broken model file crashes the native loader).
-                    if (done < (if (total > 0) total else spec.approxBytes) * 9 / 10) throw IllegalStateException("الملف المتنزّل ناقص، اضغط استكمال")
+                    val expected = if (total > 0) total else spec.approxBytes
+                    if (done < expected * 9 / 10) throw IllegalStateException("الملف المتنزّل ناقص، اضغط استكمال")
                 }
                 val target = File(dir, spec.fileName)
                 if (!part.renameTo(target)) throw IllegalStateException("تعذر حفظ ملف الموديل")
