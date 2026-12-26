@@ -32,13 +32,14 @@ echo "== cold start =="
 for i in 1 2 3; do adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/com.example.MainActivity | grep TotalTime; sleep 3; done
 sleep 8; shot 00_home; alive launch
 
-for s in ${SCREENS:-today hub hifzplan salah qiyam mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer}; do
+for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer}; do
   open "$s" 4; shot "$s"; alive "$s"
+  case "$s" in today|hub|hifzplan|salah|qiyam|appointments) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
 
 echo "== background sound (salawat reminder) =="
 SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
-[ "$SDK" -ge 37 ] && adb shell cmd audio set-enable-hardening enable
+echo "SDK $SDK"
 adb shell input keyevent KEYCODE_HOME; sleep 2
 NEXT=$(adb shell dumpsys alarm | grep -A6 "$PKG" | grep -B1 -A5 SALAWAT | head -8); echo "$NEXT"
 adb logcat -c

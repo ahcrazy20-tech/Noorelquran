@@ -17,9 +17,37 @@ object CrashLog {
 
     fun install(context: Context) {
         val app = context.applicationContext
+        runCatching { noteSystemExit(app) }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         if (previous is Handler) return
         Thread.setDefaultUncaughtExceptionHandler(Handler(app, previous))
+    }
+
+    /**
+     * Endings no Java handler can catch: native crashes (the on-device AI), freezes, and Android 17
+     * stopping an app that went over its memory limit. Android tells us the reason on the next start.
+     */
+    private fun noteSystemExit(app: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val prefs = app.getSharedPreferences("noor_exit", Context.MODE_PRIVATE)
+        val am = app.getSystemService(android.app.ActivityManager::class.java) ?: return
+        val last = am.getHistoricalProcessExitReasons(app.packageName, 0, 1).firstOrNull() ?: return
+        val seen = prefs.getLong("seen", -1L)
+        prefs.edit().putLong("seen", last.timestamp).apply()
+        // The first run after installing this version only remembers where to start from.
+        if (seen < 0L || last.timestamp <= seen || File(app.filesDir, FILE).exists()) return
+        val description = last.description.orEmpty()
+        val why = when {
+            last.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "كراش في مكتبة داخلية (native)"
+            last.reason == android.app.ApplicationExitInfo.REASON_ANR -> "التطبيق علّق ومبقاش يستجيب (ANR)"
+            last.reason == 17 || description.contains("MemoryLimiter") -> "أندرويد قفل التطبيق لأنه استهلك ذاكرة كتير (غالباً الموديل المحلي)"
+            else -> return
+        }
+        File(app.filesDir, FILE).writeText(
+            "نور المرتل ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
+                "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}\n" +
+                "$why\n$description\nPSS ${last.pss / 1024} MB\n"
+        )
     }
 
     private class Handler(val app: Context, val previous: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {

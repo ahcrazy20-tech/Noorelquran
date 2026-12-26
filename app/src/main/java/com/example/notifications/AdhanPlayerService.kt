@@ -301,6 +301,16 @@ class AdhanPlayerService : Service() {
             NoorNotifications.post(
                 context, PRAYER_NOTIFICATION_ID, NoorAlert.PRAYER, "🕌 $title",
                 (if (body.isNotBlank()) "$body\n\n" else "") + "دعاء ما بعد الأذان:\n$DUA_AFTER_ADHAN"
+            ) { prayedAction(context, title)?.let { addAction(0, "صلّيتها ✓", it) } }
+        }
+
+        /** "I prayed it": logs the prayer named in [title] straight from the notification. */
+        private fun prayedAction(context: Context, title: String): PendingIntent? {
+            val prayer = com.example.daily.SalahLog.OBLIGATORY.firstOrNull { title.contains(it.arabicName) } ?: return null
+            return PendingIntent.getBroadcast(
+                context, 7010 + prayer.ordinal,
+                Intent(context, com.example.daily.PrayedReceiver::class.java).putExtra("prayer", prayer.name),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
         }
 
@@ -309,6 +319,7 @@ class AdhanPlayerService : Service() {
             val text = (if (body.isNotBlank()) "$body\n\n" else "") + "دعاء ما بعد الأذان:\n$DUA_AFTER_ADHAN"
             NoorNotifications.post(context, 7002, NoorAlert.AFTER_ADHAN, title, text) {
                 setContentText(body.ifBlank { "حان وقت الصلاة" })
+                prayedAction(context, title)?.let { addAction(0, "صلّيتها ✓", it) }
             }
             runCatching { NotificationManagerCompat.from(context).cancel(PRAYER_NOTIFICATION_ID) }
         }

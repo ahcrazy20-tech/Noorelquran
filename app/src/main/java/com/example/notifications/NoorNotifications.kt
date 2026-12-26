@@ -99,6 +99,16 @@ enum class NoorAlert(
         NoorGroup.REMINDERS, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 200, 100, 200),
         NotificationCompat.CATEGORY_REMINDER, 0xFFE0A84F.toInt(), "🌙", "prayer", 0
     ),
+    QIYAM(
+        "noor_v2_qiyam", "قيام الليل", "منبّه هادئ في منتصف الليل أو أول الثلث الأخير",
+        NoorGroup.REMINDERS, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 300, 200, 300),
+        NotificationCompat.CATEGORY_ALARM, 0xFF5C7FC9.toInt(), "🌌", "qiyam", 0, snoozable = true
+    ),
+    SURAH(
+        "noor_v2_surah", "مواعيد السور", "سورة الكهف يوم الجمعة والملك كل ليلة وأي سورة تحدد لها موعد",
+        NoorGroup.QURAN, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 150, 100, 150),
+        NotificationCompat.CATEGORY_REMINDER, 0xFF8E6CC9.toInt(), "📖", "appointments", 0, snoozable = true
+    ),
     BRIEFING(
         "noor_v2_briefing", "النشرة الصباحية", "آية اليوم وذكر الصباح وورد ختمتك بالصوت",
         NoorGroup.QURAN, NotificationManager.IMPORTANCE_DEFAULT, true, null,
@@ -301,6 +311,7 @@ object NoorNotifications {
                 "prayer" -> if (alert == NoorAlert.ADHKAR) "افتح الأذكار" else "مواقيت الصلاة"
                 "briefing" -> "استمع الآن"
                 "settings" -> "افتح التحديث"
+                "qiyam" -> "ابدأ القيام"
                 else -> null
             }
             if (label != null) b.addAction(0, label, launchIntent(context, id + 50_000, alert.openTab))
@@ -317,6 +328,12 @@ object NoorNotifications {
         } catch (e: SecurityException) {
             false
         }
+    }
+
+    /** Shows an already built notification, when notifications are allowed. */
+    fun postBuilt(context: Context, id: Int, notification: android.app.Notification): Boolean {
+        if (!canPost(context)) return false
+        return try { NotificationManagerCompat.from(context).notify(id, notification); true } catch (e: SecurityException) { false }
     }
 
     /** Backwards-compatible helper used by older call sites. */

@@ -35,6 +35,8 @@ object NoorWidgets {
         val prayerIds = manager.getAppWidgetIds(ComponentName(app, PrayerWidgetProvider::class.java))
         if (prayerIds.isNotEmpty()) updatePrayer(app, manager, prayerIds)
         val ayahIds = manager.getAppWidgetIds(ComponentName(app, AyahWidgetProvider::class.java))
+        val wirdIds = manager.getAppWidgetIds(ComponentName(app, WirdWidgetProvider::class.java))
+        if (wirdIds.isNotEmpty()) updateWird(app, manager, wirdIds)
         if (ayahIds.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { updateAyah(app, manager, ayahIds) }
     }
 
@@ -44,6 +46,9 @@ object NoorWidgets {
             .apply(configure)
         return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
+
+    fun openSurahIntent(context: Context, code: Int, surah: Int, ayah: Int = 1): PendingIntent =
+        openApp(context, code) { putExtra(EXTRA_OPEN_SURAH, surah); putExtra(EXTRA_OPEN_AYAH, ayah) }
 
     fun updatePrayer(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val views = RemoteViews(context.packageName, R.layout.widget_prayer)
@@ -68,6 +73,37 @@ object NoorWidgets {
             views.setChronometer(R.id.widget_countdown, SystemClock.elapsedRealtime() + (at - now), null, true)
             views.setChronometerCountDown(R.id.widget_countdown, true)
         }
+        manager.updateAppWidget(ids, views)
+    }
+
+    fun updateWird(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val views = RemoteViews(context.packageName, R.layout.widget_wird)
+        val today = com.example.data.khatmah.epochDayOf(System.currentTimeMillis())
+        fun ar(n: Int) = ArabicText.toArabicDigits(n.toString())
+        val k = com.example.data.khatmah.KhatmahStore.get(context).all.value.filter { !it.isFinished }.maxByOrNull { it.resumeAt }
+        if (k != null) {
+            val done = k.doneToday(today)
+            val target = k.todayTarget(today).coerceAtLeast(1)
+            views.setTextViewText(R.id.wird_title, if (done >= target) "وردك خلص النهارده ✓" else "فاضل ${ar(target - done)} من ${ar(target)} صفحة")
+            views.setTextViewText(R.id.wird_sub, "${k.title} • ${ar(k.done * 100 / com.example.data.khatmah.MUSHAF_PAGES)}٪")
+            views.setProgressBar(R.id.wird_progress, target, done.coerceAtMost(target), false)
+        } else {
+            val s = NoorPreferences.get(context).current
+            val name = QuranStaticCatalog.allSurahs.firstOrNull { it.number == s.lastSurah }?.nameArabic.orEmpty()
+            views.setTextViewText(R.id.wird_title, "كمّل سورة $name")
+            views.setTextViewText(R.id.wird_sub, "صفحة ${ar(s.lastPage)}")
+            views.setProgressBar(R.id.wird_progress, 604, s.lastPage, false)
+        }
+        val plan = com.example.daily.HifzPlanStore.get(context).apply { refresh() }.state.value.today
+        views.setTextViewText(R.id.wird_hifz, if (plan == null || plan.tasks.isEmpty()) "الحفظ: —" else "الحفظ: ${ar(plan.done)}/${ar(plan.tasks.size)}")
+        views.setTextViewText(R.id.wird_salah, "الصلوات: ${ar(com.example.daily.SalahLog.get(context).state.value.day(today).prayedCount)}/٥")
+        views.setOnClickPendingIntent(R.id.widget_root, openApp(context, 8300) { putExtra(EXTRA_OPEN_TAB, "today") })
+        val s = NoorPreferences.get(context).current
+        views.setOnClickPendingIntent(
+            R.id.wird_continue,
+            if (k != null && k.resumeSurah > 0) openSurahIntent(context, 8301, k.resumeSurah, k.resumeAyah.coerceAtLeast(1))
+            else openSurahIntent(context, 8301, s.lastSurah, s.lastAyah)
+        )
         manager.updateAppWidget(ids, views)
     }
 
@@ -110,6 +146,13 @@ object NoorWidgets {
             putExtra(EXTRA_OPEN_AYAH, v.ayah)
         })
         manager.updateAppWidget(ids, views)
+    }
+}
+
+/** "My day" widget: today's khatmah pages, the hifz plan and the five prayers, with a button to continue. */
+class WirdWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        NoorWidgets.updateWird(context.applicationContext, appWidgetManager, appWidgetIds)
     }
 }
 

@@ -117,6 +117,14 @@ fun SettingsScreen(viewModel: NoorMainViewModel) {
 
         item { com.example.ui.deep.DeepSettingsCard(palette, onOpenAccessible = { viewModel.navigate("a11y") }) }
 
+        item {
+            val daily = androidx.compose.runtime.remember { com.example.daily.DailySettingsStore.get(context) }
+            val dailySettings by daily.settings.collectAsState()
+            NoorCard {
+                SettingSwitch("ابدأ بشاشة «اليوم»", "لو قفلتها البرنامج يفتح على المصحف على طول", dailySettings.startOnToday, palette) { on -> daily.update { it.copy(startOnToday = on) } }
+            }
+        }
+
         // ---------- Reading ----------
         item {
             NoorCard {

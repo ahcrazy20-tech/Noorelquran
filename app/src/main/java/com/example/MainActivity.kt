@@ -20,13 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,7 +76,8 @@ import com.example.util.configureAppCheck
 private val OVERLAYS = setOf(
     "settings", "stats", "journey", "camera", "khatmat", "ask", "topics",
     "audio", "tadabbur", "journal", "books", "riwayat", "backup",
-    "mutashabihat", "shazam", "review", "compare", "galaxy", "a11y"
+    "mutashabihat", "shazam", "review", "compare", "galaxy", "a11y",
+    "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments"
 )
 
 private val OVERLAY_TITLES = mapOf(
@@ -98,34 +99,18 @@ private val OVERLAY_TITLES = mapOf(
     "review" to "المراجعة الذكية",
     "compare" to "مقارنة القراء",
     "galaxy" to "مجرة القرآن",
-    "a11y" to "القارئ الميسّر"
-)
-
-private val MORE_MENU = listOf(
-    "shazam" to "🎙️ ما هذه الآية؟ (شازام القرآن)",
-    "mutashabihat" to "🔀 محرك المتشابهات",
-    "review" to "🧠 المراجعة الذكية وخريطة الضعف",
-    "compare" to "🎧 مقارنة القراء كلمة بكلمة",
-    "galaxy" to "🌌 مجرة القرآن",
-    "a11y" to "♿ القارئ الميسّر",
-    "khatmat" to "ختماتي الذكية",
-    "audio" to "📻 الإذاعات والبث المباشر",
-    "tadabbur" to "💡 دقيقة تدبّر",
-    "journal" to "📓 دفتر التدبّر",
-    "books" to "📚 مكتبة التفاسير والإعراب",
-    "riwayat" to "📜 القراءات والروايات",
-    "journey" to "رحلة مع السورة",
-    "camera" to "المصحف بالكاميرا",
-    "ask" to "اسأل المصحف",
-    "topics" to "خريطة موضوعات القرآن",
-    "briefing" to "النشرة الصباحية الصوتية",
-    "khushu" to "وضع الخشوع",
-    "backup" to "💾 النسخ الاحتياطي"
+    "a11y" to "القارئ الميسّر",
+    "hub" to "كل المميزات",
+    "reciters" to "القراء والتلاوات",
+    "hifzplan" to "خطة الحفظ",
+    "salah" to "سجل الصلاة",
+    "qiyam" to "قيام الليل",
+    "appointments" to "مواعيد السور"
 )
 
 enum class NoorDestination(val label: String, val title: String, val icon: ImageVector, val tag: String) {
+    TODAY("اليوم", "نور المرتل", Icons.Default.Home, "nav_today"),
     MUSHAF("المصحف", "المصحف الشريف", Icons.Default.MenuBook, "nav_mushaf"),
-    RECITERS("القراء", "القراء والتلاوات", Icons.Default.Headphones, "nav_reciters"),
     TARTEEL_KHATMAH("الترتيل", "الترتيل والختمة", Icons.Default.GraphicEq, "nav_tarteel_khatmah"),
     AI_COMPANION("المساعد", "المساعد القرآني", Icons.Default.AutoAwesome, "nav_ai_companion"),
     PRAYER_ADHKAR("الصلاة", "الصلاة والأذكار", Icons.Default.NotificationsActive, "nav_prayer_adhkar")
@@ -183,12 +168,16 @@ class MainActivity : ComponentActivity() {
         surah = intent?.getIntExtra(com.example.widget.NoorWidgets.EXTRA_OPEN_SURAH, 0) ?: 0,
         ayah = intent?.getIntExtra(com.example.widget.NoorWidgets.EXTRA_OPEN_AYAH, 0) ?: 0,
         tab = intent?.getStringExtra(com.example.widget.NoorWidgets.EXTRA_OPEN_TAB),
-        nonce = System.nanoTime()
+        nonce = System.nanoTime(),
+        play = if (intent?.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty() else null
     )
 }
 
 /** Where a widget or notification asked the app to open. */
-data class LaunchRequest(val surah: Int = 0, val ayah: Int = 0, val tab: String? = null, val nonce: Long = 0)
+data class LaunchRequest(val surah: Int = 0, val ayah: Int = 0, val tab: String? = null, val nonce: Long = 0,
+    /** What Google Assistant was asked to play; empty = just play. */
+    val play: String? = null
+)
 
 @Composable
 fun NoorRootApp(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRequest()) {
@@ -224,27 +213,35 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     val context = LocalContext.current
     val palette = LocalNoorPalette.current
 
-    var destination by rememberSaveable { mutableStateOf(NoorDestination.MUSHAF) }
-    /** A full-screen page shown over the tabs: settings, stats, journey, camera, khatmat, ask, topics. */
+    val start = remember {
+        if (com.example.daily.DailySettingsStore.get(context).current.startOnToday) NoorDestination.TODAY else NoorDestination.MUSHAF
+    }
+    var destination by rememberSaveable { mutableStateOf(start) }
+    /** A full-screen page shown over the tabs: settings, stats, hub, khatmat… */
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
     val showSettings = overlay == "settings"
     val showStats = overlay == "stats"
 
     fun go(target: String) {
+        // Two hub entries are actions, not pages.
+        if (target == "briefing") { viewModel.playMorningBriefing(); return }
+        if (target == "khushu") { viewModel.setKhushu(!viewModel.khushu.value); return }
         val dest = NoorDestination.entries.firstOrNull { it.name == target }
         if (dest != null) { destination = dest; overlay = null } else overlay = target
     }
 
     LaunchedEffect(launch) {
+        val ask = launch.play
         when {
+            ask != null -> if (ask.isBlank()) com.example.playback.RecitationLauncher.toggle(context) else viewModel.handleVoiceText("شغل $ask")
             launch.surah > 0 -> {
                 viewModel.openAyah(launch.surah, launch.ayah.coerceAtLeast(1))
                 destination = NoorDestination.MUSHAF
                 overlay = null
             }
             launch.tab == "prayer" -> go(NoorDestination.PRAYER_ADHKAR.name)
+            launch.tab == "today" -> go(NoorDestination.TODAY.name)
             launch.tab == "mushaf" -> go(NoorDestination.MUSHAF.name)
             launch.tab == "briefing" -> { go(NoorDestination.PRAYER_ADHKAR.name); viewModel.playMorningBriefing() }
             launch.tab == "voice" -> showVoice = true
@@ -359,10 +356,10 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         )
     }
 
-    BackHandler(enabled = overlay != null || destination != NoorDestination.MUSHAF) {
+    BackHandler(enabled = overlay != null || destination != start) {
         when {
             overlay != null -> overlay = null
-            else -> destination = NoorDestination.MUSHAF
+            else -> destination = start
         }
     }
 
@@ -394,26 +391,8 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     IconButton(onClick = { overlay = if (showStats) null else "stats" }, modifier = Modifier.testTag("open_stats")) {
                         Icon(Icons.Default.Star, contentDescription = "إنجازاتي", tint = palette.accent)
                     }
-                    androidx.compose.foundation.layout.Box {
-                        IconButton(onClick = { showMenu = true }, modifier = Modifier.testTag("open_more")) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "المزيد", tint = palette.accent)
-                        }
-                        androidx.compose.material3.DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, containerColor = palette.surface) {
-                            MORE_MENU.forEach { (key, label) ->
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text(label, color = palette.text) },
-                                    onClick = {
-                                        showMenu = false
-                                        when (key) {
-                                            "briefing" -> viewModel.playMorningBriefing()
-                                            "khushu" -> viewModel.setKhushu(!khushu)
-                                            else -> overlay = key
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("menu_$key")
-                                )
-                            }
-                        }
+                    IconButton(onClick = { overlay = if (overlay == "hub") null else "hub" }, modifier = Modifier.testTag("open_more")) {
+                        Icon(Icons.Default.Menu, contentDescription = "كل المميزات", tint = palette.accent)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.background)
@@ -485,6 +464,12 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             modifier = contentModifier
         ) { target ->
             when (target) {
+                NoorDestination.TODAY.name -> com.example.ui.daily.TodayScreen(viewModel, onOpen = ::go)
+                "hub" -> com.example.ui.daily.HubScreen(khushu, onOpen = ::go)
+                "hifzplan" -> com.example.ui.daily.HifzPlanScreen(viewModel, deep, onOpen = ::go)
+                "salah" -> com.example.ui.daily.SalahScreen(viewModel)
+                "qiyam" -> com.example.ui.daily.QiyamScreen(viewModel, onOpen = ::go)
+                "appointments" -> com.example.ui.daily.AppointmentsScreen(viewModel, onOpen = ::go)
                 "settings" -> SettingsScreen(viewModel = viewModel)
                 "stats" -> com.example.ui.screens.StatsScreen(viewModel = viewModel)
                 "journey" -> com.example.ui.screens.SurahJourneyScreen(viewModel, onOpenMushaf = { go(NoorDestination.MUSHAF.name) })
@@ -518,7 +503,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                         destination = NoorDestination.AI_COMPANION
                     }
                 )
-                NoorDestination.RECITERS.name -> RecitersAndDownloadsScreen(viewModel = viewModel)
+                "reciters" -> RecitersAndDownloadsScreen(viewModel = viewModel)
                 NoorDestination.TARTEEL_KHATMAH.name -> TarteelAndKhatmahScreen(
                     viewModel = viewModel,
                     onOpenMushaf = { destination = NoorDestination.MUSHAF },

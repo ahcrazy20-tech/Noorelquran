@@ -63,7 +63,7 @@ class NoorSmokeTest {
         compose.onNodeWithTag("enter_app_from_dua_button").performScrollTo().performClick()
         compose.waitForIdle()
         assertTrue(NoorPreferences.get(context).current.hasSeenOnboarding)
-        listOf("nav_reciters", "nav_tarteel_khatmah", "nav_ai_companion", "nav_prayer_adhkar", "nav_mushaf").forEach { tag ->
+        listOf("nav_mushaf", "nav_tarteel_khatmah", "nav_ai_companion", "nav_prayer_adhkar", "nav_today").forEach { tag ->
             compose.onNodeWithTag(tag).performClick()
             compose.waitForIdle()
         }
@@ -75,11 +75,18 @@ class NoorSmokeTest {
         compose.waitForIdle()
         compose.onNodeWithTag("open_stats").performClick()
         compose.waitForIdle()
-        // New pages from the "more" menu (camera is skipped: no camera under Robolectric).
+        // v4.0 daily pages, and the reciters page that moved from the tabs to the hub.
+        listOf("salah", "qiyam", "appointments", "hifzplan", "reciters").forEach { key ->
+            compose.onNodeWithTag("open_more").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        // New pages from the hub (camera is skipped: no camera under Robolectric).
         listOf("khatmat", "journey", "ask", "topics").forEach { key ->
             compose.onNodeWithTag("open_more").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("menu_$key").performClick()
+            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
             compose.waitForIdle()
         }
         // v3.0 library pages (offline-safe ones).

@@ -275,7 +275,7 @@ private fun upcomingAlerts(context: Context): List<Triple<Long, NoorAlert, Strin
     val plan = runCatching { AdhanScheduler.plan(context) }.getOrDefault(emptyList())
         .map { Triple(it.at, it.alert, it.title) }
     val alerts = AlertSettingsStore.get(context).current
-    val salawat = if (alerts.salawatEnabled) listOf(Triple(SalawatReminder.nextTime(alerts), NoorAlert.SALAWAT, "الصلاة على النبي ﷺ")) else emptyList()
+    val salawat = if (alerts.salawatEnabled) listOf(Triple(SalawatReminder.scheduledAt(context) ?: SalawatReminder.nextTime(alerts), NoorAlert.SALAWAT, "الصلاة على النبي ﷺ")) else emptyList()
     return (plan + salawat).sortedBy { it.first }.take(6)
 }
 

@@ -1,6 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_today"
+        android:shortcutLongLabel="@string/shortcut_today">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.nooralmurattil.qrxvkp"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="open_tab" android:value="today" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="hifzplan"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_hifz"
+        android:shortcutLongLabel="@string/shortcut_hifz">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.nooralmurattil.qrxvkp"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="open_tab" android:value="hifzplan" />
+        </intent>
+    </shortcut>
+    <shortcut
         android:shortcutId="voice"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
@@ -37,19 +63,6 @@
             android:targetPackage="com.aistudio.nooralmurattil.qrxvkp"
             android:targetClass="com.example.MainActivity">
             <extra android:name="open_tab" android:value="camera" />
-        </intent>
-    </shortcut>
-    <shortcut
-        android:shortcutId="briefing"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_briefing"
-        android:shortcutLongLabel="@string/shortcut_briefing">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="com.aistudio.nooralmurattil.qrxvkp"
-            android:targetClass="com.example.MainActivity">
-            <extra android:name="open_tab" android:value="briefing" />
         </intent>
     </shortcut>
 </shortcuts>
