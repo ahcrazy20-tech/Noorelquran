@@ -122,7 +122,8 @@ class MainActivity : ComponentActivity() {
         com.example.util.CrashLog.install(this)
         configureAppCheck(this, intent)
         enableEdgeToEdge()
-        launchState.value = launchFrom(intent)
+        // A rotation re-creates the activity with the same intent: don't start or stop the recitation again.
+        launchState.value = launchFrom(intent).let { if (savedInstanceState != null) it.copy(play = null) else it }
         setContent {
             val viewModel: NoorMainViewModel = viewModel()
             val settings by viewModel.settings.collectAsState()

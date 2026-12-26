@@ -37,19 +37,25 @@ jobs:
         run: |
           SM="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$SM/sdkmanager" --list 2>/dev/null | grep -oE 'system-images;android-3[67][^ ]*x86_64' | sort -u || true
-          IMG=$("$SM/sdkmanager" --list 2>/dev/null | grep -oE 'system-images;android-37[0-9.]*;google_apis(_ps16k)?;x86_64' | sort -u | head -1)
+          IMG=$("$SM/sdkmanager" --list 2>/dev/null | grep -oE 'system-images;android-37[0-9.]*;default;x86_64' | sort -u | head -1)
           IMG=${IMG:-"system-images;android-36;google_apis;x86_64"}
           echo "Using $IMG"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost; df -h / | tail -1
           yes | "$SM/sdkmanager" emulator platform-tools "$IMG" > /dev/null
           echo no | "$SM/avdmanager" create avd -n noor -k "$IMG" -d pixel_7 --force
+          echo "disk.dataPartition.size=4G" >> ~/.android/avd/noor.avd/config.ini || find / -name "noor.avd" -maxdepth 6 2>/dev/null
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd noor -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device
-          for i in $(seq 1 120); do
-            [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd noor -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          booted=0
+          for i in $(seq 1 80); do
+            [ "$(timeout 5 "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && { booted=1; echo "booted after $((i*3))s or more"; break; }
+            sleep 3
           done
-          tail -3 emulator.log; sleep 20
+          tail -25 emulator.log; "$ADB" devices
+          [ $booted = 1 ] || { echo "::error::the emulator did not boot"; exit 1; }
+          sleep 15
       - name: Drive the app
         run: ./scripts/device-test.sh app/build/outputs/apk/release/app-release.apk shots
       - name: Print screenshots
