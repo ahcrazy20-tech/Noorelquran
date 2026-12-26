@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="salawat" value="true" />
+    <int name="salawat_int" value="60" />
+    <int name="salawat_start" value="0" />
+    <int name="salawat_end" value="24" />
+    <boolean name="salawat_fri" value="false" />
+    <int name="pre" value="0" />
+</map>
