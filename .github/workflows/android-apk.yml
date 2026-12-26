@@ -45,12 +45,15 @@ jobs:
       - name: Smoke tests (data + every screen opens)
         run: gradle testDebugUnitTest --tests "com.example.smoke.*" --tests "com.example.ExampleRobolectricTest"
 
+      - name: Build Release APK (optimised, the one users install)
+        run: gradle assembleRelease
+
       - name: Upload NoorAlMurattil APK Artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: NoorAlMurattil-AhmedSoliman-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
 
       - name: Publish APK as a GitHub Release (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -61,7 +64,7 @@ jobs:
           VC=$((GITHUB_RUN_NUMBER + 100))
           TAG="v${VERSION}-${VC}"
           APK="NoorAlMurattil-${VERSION}-${VC}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
           git log -1 --pretty=%B > notes.txt
           gh release create "$TAG" "$APK" \
             --title "نور المرتل ${VERSION} (${VC})" \

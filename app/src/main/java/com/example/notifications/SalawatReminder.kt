@@ -81,9 +81,23 @@ object SalawatReminder {
         )
         am.cancel(pi)
         val s = AlertSettingsStore.get(app).current
-        if (!s.salawatEnabled) return
-        AdhanScheduler.setAlarm(app, am, nextTime(s), pi)
+        val saved = app.getSharedPreferences(NEXT_PREFS, Context.MODE_PRIVATE)
+        if (!s.salawatEnabled) { saved.edit().clear().apply(); return }
+        val now = System.currentTimeMillis()
+        // Alarms are re-planned on every launch and after every prayer: keep the time already set,
+        // or a reminder every hour would be pushed back each time and might never come.
+        val key = "${s.salawatIntervalMinutes}|${s.salawatStartHour}|${s.salawatEndHour}|${s.salawatFridayBoost}"
+        val kept = saved.getLong("at", 0L).takeIf { saved.getString("key", null) == key && it > now + 5_000L && it <= nextTime(s, now) }
+        val at = kept ?: nextTime(s, now)
+        saved.edit().putLong("at", at).putString("key", key).apply()
+        AdhanScheduler.setAlarm(app, am, at, pi)
     }
+
+    private const val NEXT_PREFS = "noor_salawat_next"
+
+    /** When the next reminder is really set to ring, or null when none is. */
+    fun scheduledAt(context: Context): Long? =
+        context.getSharedPreferences(NEXT_PREFS, Context.MODE_PRIVATE).getLong("at", 0L).takeIf { it > System.currentTimeMillis() }
 
     private fun dayKey(): String {
         val c = Calendar.getInstance()
@@ -96,14 +110,25 @@ object SalawatReminder {
         NoorPreferences.get(context).setDailyCounter(dayKey(), COUNTER_KEY, todayCount(context) + amount)
     }
 
-    /** Shows the reminder and plays the voice. Calls [onDone] when the sound finished. */
+    /** Shows the reminder and plays the voice (used while the app is open, e.g. "try the reminder"). */
     fun fire(context: Context, onDone: () -> Unit) {
-        val s = AlertSettingsStore.get(context).current
         val phrase = phrases.random()
-        val friday = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
-        val virtue = if (friday) FRIDAY_VIRTUE else virtues.random()
-        notify(context, phrase, virtue, friday)
+        NoorNotifications.postBuilt(context, NOTIFICATION_ID, notification(context, phrase))
+        playVoice(context, phrase, onDone)
+    }
 
+    /**
+     * The reminder when its alarm rings. The voice runs inside a short foreground service: since
+     * Android 17 the system silences any app that plays sound in the background without one.
+     */
+    fun fireFromAlarm(context: Context, onDone: () -> Unit) {
+        val s = AlertSettingsStore.get(context).current
+        if (s.salawatVoice != SalawatVoice.SILENT && SalawatService.start(context)) return onDone()
+        fire(context, onDone)
+    }
+
+    internal fun playVoice(context: Context, phrase: SalawatPhrase, onDone: () -> Unit) {
+        val s = AlertSettingsStore.get(context).current
         val audio = context.getSystemService(AudioManager::class.java)
         val ringerNormal = audio == null || audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
         val inCall = audio?.mode == AudioManager.MODE_IN_CALL || audio?.mode == AudioManager.MODE_IN_COMMUNICATION
@@ -128,21 +153,26 @@ object SalawatReminder {
         }
     }
 
-    private fun notify(context: Context, phrase: SalawatPhrase, virtue: String, friday: Boolean) {
+    internal const val SALAWAT_NOTIFICATION = NOTIFICATION_ID
+
+    internal fun notification(context: Context, phrase: SalawatPhrase): android.app.Notification {
+        val friday = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+        val virtue = if (friday) FRIDAY_VIRTUE else virtues.random()
         val done = PendingIntent.getBroadcast(
             context, REQUEST_CODE + 1, Intent(context, SalawatReceiver::class.java).setAction(ACTION_DONE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val count = todayCount(context)
-        NoorNotifications.post(
-            context, NOTIFICATION_ID, NoorAlert.SALAWAT,
+        return NoorNotifications.builder(
+            context, NoorAlert.SALAWAT,
             if (friday) "🌙 جمعة مباركة — أكثِر من الصلاة على النبي ﷺ" else phrase.display,
-            "${phrase.display}\n\n$virtue\n\nصلّيت اليوم: $count"
-        ) {
-            setContentText(virtue)
-            setOnlyAlertOnce(false)
-            addAction(0, "صلّيتُ عليه ﷺ", done)
-        }
+            "${phrase.display}\n\n$virtue\n\nصلّيت اليوم: $count", NOTIFICATION_ID
+        )
+            .setContentText(virtue)
+            .setOnlyAlertOnce(false)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, "صلّيتُ عليه ﷺ", done)
+            .build()
     }
 
     /** Lowers other audio (e.g. a video) while the reminder speaks; returns the function that restores it. */
@@ -282,14 +312,59 @@ class SalawatReceiver : BroadcastReceiver() {
         when (intent.action) {
             SalawatReminder.ACTION_DONE -> {
                 SalawatReminder.addToToday(context)
+                SalawatService.stop(context)
                 NotificationManagerCompat.from(context).cancel(7400)
                 android.widget.Toast.makeText(context, "صلّى الله عليه وسلم ✨ — ${SalawatReminder.todayCount(context)} اليوم", android.widget.Toast.LENGTH_SHORT).show()
             }
             else -> {
                 val pending = goAsync()
                 SalawatReminder.schedule(context)
-                SalawatReminder.fire(context.applicationContext) { runCatching { pending.finish() } }
+                SalawatReminder.fireFromAlarm(context.applicationContext) { runCatching { pending.finish() } }
             }
+        }
+    }
+}
+
+/** Keeps the app allowed to make sound for the few seconds the reminder speaks, then leaves only the notification. */
+class SalawatService : android.app.Service() {
+    private var speaking = false
+
+    override fun onBind(intent: Intent?): android.os.IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val phrase = SalawatReminder.phrases.random()
+        try {
+            androidx.core.app.ServiceCompat.startForeground(
+                this, SalawatReminder.SALAWAT_NOTIFICATION, SalawatReminder.notification(this, phrase),
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("SalawatService", "Foreground start refused", e)
+            NoorNotifications.postBuilt(this, SalawatReminder.SALAWAT_NOTIFICATION, SalawatReminder.notification(this, phrase))
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (speaking) return START_NOT_STICKY
+        speaking = true
+        SalawatReminder.playVoice(this, phrase) {
+            speaking = false
+            androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_DETACH)
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    companion object {
+        fun start(context: Context): Boolean = try {
+            androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, SalawatService::class.java))
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("SalawatService", "startForegroundService refused", e)
+            false
+        }
+
+        fun stop(context: Context) {
+            runCatching { context.stopService(Intent(context, SalawatService::class.java)) }
         }
     }
 }

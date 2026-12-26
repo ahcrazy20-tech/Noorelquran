@@ -367,6 +367,11 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun pageOf(surah: Int, ayah: Int): Int? = store.verse(surah, ayah)?.page
 
+    /** [count] ayat in mushaf order from the global number [start]. */
+    fun versesFrom(start: Int, count: Int): List<QuranVerse> = (start until start + count).mapNotNull { store.verseByGlobal(it) }
+
+    fun ayahOfTheDay(): QuranVerse? = store.verseByGlobal(com.example.widget.NoorWidgets.ayahOfTheDayNumber(store))
+
     fun verse(surah: Int, ayah: Int): QuranVerse? = store.verse(surah, ayah)
 
     fun juzStarts(): List<QuranVerse> = store.juzStarts()
@@ -404,7 +409,9 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     /** Called by the page view when the user swipes to another mushaf page. */
     fun onMushafPageChanged(page: Int) {
-        val first = store.page(page).firstOrNull() ?: return
+        // An ayah opened in the middle of this page stays the place to continue from.
+        val now = prefs.current
+        val first = store.verse(now.lastSurah, now.lastAyah)?.takeIf { it.page == page } ?: store.page(page).firstOrNull() ?: return
         readingStats.recordPage(page)
         noteReadingPage(page)
         khatmahStore.setResume(com.example.data.khatmah.KhatmahKind.READING, first.surah, first.ayah)

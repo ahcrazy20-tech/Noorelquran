@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -240,7 +241,7 @@ private fun ActiveKhatmahCard(k: Khatmah, today: Long, palette: NoorPalette, res
         Button(
             onClick = onStartWithSheikh,
             colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp).testTag("khatmah_with_sheikh")
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 64.dp).testTag("khatmah_with_sheikh")
         ) {
             Icon(Icons.Default.PlayArrow, contentDescription = null)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="onboarded" value="true" />
+    <long name="place_lat" value="4629149964472414529" />
+    <long name="place_lng" value="4629485285612169934" />
+    <string name="place_name">القاهرة</string>
+    <string name="place_cc">EG</string>
+    <string name="place_tz">Africa/Cairo</string>
+    <int name="last_surah" value="18" />
+    <int name="last_ayah" value="10" />
+    <int name="last_page" value="294" />
+</map>
