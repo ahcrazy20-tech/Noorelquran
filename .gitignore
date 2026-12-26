@@ -17,3 +17,7 @@ local.properties
 .env
 debug.keystore
 *-debug.log
+scripts/device-prefs/noor_khatmat.xml
+scripts/device-prefs/noor_hifz*.xml
+scripts/device-prefs/noor_salah.xml
+scripts/device-prefs/noor_qiyam.xml

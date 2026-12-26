@@ -18,8 +18,15 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell settings put secure immersive_mode_confirmations confirmed
 
+# An afternoon in Cairo.
+adb shell cmd alarm set-timezone Africa/Cairo
+adb shell settings put global auto_time 0
+adb shell cmd alarm set-time $(( ($(date +%s) / 86400 * 86400 + 14 * 3600 + 1200) * 1000 ))
+sleep 2
+
 # Start as a returning user who already chose Cairo.
 UID_=$(adb shell stat -c %u /data/data/$PKG | tr -d '\r')
+python3 scripts/device-seed.py scripts/device-prefs "$(adb shell date +%s | tr -d '\r')"
 adb push scripts/device-prefs/. /data/local/tmp/prefs/ >/dev/null
 adb shell "mkdir -p /data/data/$PKG/shared_prefs && cp /data/local/tmp/prefs/*.xml /data/data/$PKG/shared_prefs/ && chown -R $UID_:$UID_ /data/data/$PKG/shared_prefs && restorecon -R /data/data/$PKG"
 adb logcat -G 8M; adb logcat -c
@@ -30,12 +37,46 @@ alive() { adb shell pidof $PKG >/dev/null || { echo "::error::app is not running
 
 echo "== cold start =="
 for i in 1 2 3; do adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/com.example.MainActivity | grep TotalTime; sleep 3; done
-sleep 8; shot 00_home; alive launch
+sleep 6
+# This build's number is lower than the published one, so the app offers an "update": close it.
+adb shell input keyevent KEYCODE_BACK; sleep 2; open today 3
+shot 00_home; alive launch
+
+# Taps the middle of the first thing on screen whose text starts with $1.
+tap() {
+  adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb pull /sdcard/w.xml /tmp/w.xml >/dev/null 2>&1
+  XY=$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as E
+for n in E.parse('/tmp/w.xml').iter('node'):
+    if n.get('text', '').startswith(sys.argv[1]):
+        a = list(map(int, re.findall(r'\d+', n.get('bounds')))); print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2); break
+PY
+)
+  [ -n "$XY" ] && adb shell input tap $XY || { echo "::error::nothing on screen starts with: $1"; FAIL=1; }
+  sleep 2
+}
 
 for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer}; do
   open "$s" 4; shot "$s"; alive "$s"
   case "$s" in today|hub|hifzplan|salah|qiyam|appointments) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
+
+echo "== qiyam prayer page =="
+open qiyam 3; for i in 1 2; do adb shell input swipe 540 1700 540 500 300; sleep 1; done
+tap "ابدأ الصلاة"; shot y1_qiyam_prayer; tap "الركعة التالية"; shot y2_qiyam_next; tap "كفاية كده"; sleep 1; shot y3_qiyam_done
+
+playing() { sleep 12; adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='; }
+echo "== Google Assistant request =="
+adb shell am start -W -a android.media.action.MEDIA_PLAY_FROM_SEARCH -n $PKG/com.example.MainActivity --es query "'سورة الكهف'" | grep -E 'Error|Status'
+playing; shot y4_assistant; alive assistant
+echo "== quick settings tile =="
+TILE=$PKG/com.example.playback.RecitationTileService
+adb shell input keyevent KEYCODE_HOME
+adb shell cmd statusbar add-tile $TILE; adb shell cmd statusbar expand-settings; sleep 3; shot y5_tile
+adb shell cmd statusbar click-tile $TILE; playing; adb shell cmd statusbar collapse; alive tile
+adb shell am force-stop $PKG; adb shell cmd statusbar expand-settings; sleep 2
+echo "from a stopped app:"; adb shell cmd statusbar click-tile $TILE; playing; adb shell cmd statusbar collapse
+adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG; open today 4
 
 echo "== background sound (salawat reminder) =="
 SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
@@ -53,7 +94,8 @@ for i in $(seq 1 12); do
 done
 adb shell dumpsys activity services $PKG | grep -E 'ServiceRecord|isForeground' | head
 adb logcat -d | grep -iE 'AudioHardening|SalawatReminder|SalawatService|AdhanPlayer|ForegroundServiceStartNotAllowed' | head -20
-shot zz_salawat
+adb shell dumpsys audio | grep -E "$UID_" | grep -E 'new player|event:|focus' | tail -12
+adb shell cmd statusbar expand-notifications; sleep 2; shot zz_salawat; adb shell cmd statusbar collapse
 if adb logcat -d | grep -E 'AudioHardening' | grep -q "$PKG"; then echo "::error::Android silenced the salawat reminder"; FAIL=1; fi
 
 echo "== crashes =="
