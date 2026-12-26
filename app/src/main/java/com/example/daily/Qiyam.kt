@@ -62,13 +62,15 @@ object QiyamPlanner {
     }
 
     /**
-     * Splits at least [ayat] ayat, starting at [start] (index in the mushaf order), over [rakaat]
+     * Splits at least [ayat] ayat, starting at [start] (index in the mushaf order), over [wanted]
      * rak'ahs of roughly equal length of text. Stops at the end of the mushaf.
      */
-    fun split(verses: List<QuranVerse>, start: Int, ayat: Int, rakaat: Int): List<RakahReading> {
-        if (verses.isEmpty() || rakaat <= 0 || ayat <= 0) return emptyList()
+    fun split(verses: List<QuranVerse>, start: Int, ayat: Int, wanted: Int): List<RakahReading> {
+        if (verses.isEmpty() || wanted <= 0 || ayat <= 0) return emptyList()
         val from = start.coerceIn(0, verses.lastIndex)
         val part = verses.subList(from, (from + ayat).coerceAtMost(verses.size))
+        // Fewer ayat than rak'ahs: one ayah in each.
+        val rakaat = wanted.coerceAtMost(part.size)
         val total = part.sumOf { it.text.length }
         val target = ceil(total / rakaat.toDouble())
         val out = ArrayList<RakahReading>()
