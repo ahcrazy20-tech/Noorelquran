@@ -40,8 +40,6 @@ import com.example.ui.theme.LocalNoorPalette
 import com.example.ui.theme.NoorPalette
 import com.example.ui.theme.quranTextStyle
 import com.example.ui.viewmodel.NoorMainViewModel
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.daily.DailySettingsStore
 import com.example.daily.NightTimes
 import com.example.daily.QiyamAlarm
@@ -68,7 +66,7 @@ fun QiyamScreen(viewModel: NoorMainViewModel, onOpen: (String) -> Unit) {
     val now by rememberNow()
     val night = remember(settings, now / 600_000L) { QiyamPlanner.night(settings, now) }
     var start by rememberSaveable { mutableIntStateOf(log.startAyah) }
-    var praying by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(nights) { start = log.startAyah }
     val plan = remember(ready, start, daily.qiyamAyat, daily.qiyamRakaat) {
         QiyamPlanner.split(viewModel.versesFrom(start, daily.qiyamAyat), 0, daily.qiyamAyat, daily.qiyamRakaat)
     }
@@ -119,7 +117,7 @@ fun QiyamScreen(viewModel: NoorMainViewModel, onOpen: (String) -> Unit) {
                     Label("${ar(r.verses.size)} آية", palette)
                 }
             }
-            BigAction("ابدأ الصلاة 🌌", palette, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("qiyam_start")) { praying = true }
+            BigAction("ابدأ الصلاة 🌌", palette, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("qiyam_start")) { QiyamSession.plan = plan }
             Label("شاشة سودا بخط كبير، والموبايل مش هيقفل لحد ما تخلص.", palette, Modifier.padding(top = 6.dp))
         }
 
@@ -142,17 +140,26 @@ fun QiyamScreen(viewModel: NoorMainViewModel, onOpen: (String) -> Unit) {
         Spacer(Modifier.height(12.dp))
     }
 
-    if (praying && plan.isNotEmpty()) QiyamPrayer(plan, onStop = { praying = false }) { done ->
+}
+
+/** The rak'ahs being prayed now; set by the qiyam page and drawn over the whole app. */
+private object QiyamSession {
+    var plan by mutableStateOf<List<RakahReading>?>(null)
+}
+
+/** Draws the prayer page over everything else while a qiyam is going on. */
+@Composable
+fun QiyamPrayerHost(viewModel: NoorMainViewModel) {
+    val plan = QiyamSession.plan ?: return
+    val log = QiyamLog.get(LocalContext.current)
+    QiyamPrayer(plan, onStop = { QiyamSession.plan = null }) { done ->
         val ayat = plan.take(done).sumOf { it.verses.size }
-        if (ayat > 0) {
-            log.record(ayat)
-            // Tomorrow continues after the last ayah recited tonight.
-            val last = plan[done - 1].last.globalNumber
-            log.startAyah = if (last >= 6236) 1 else last + 1
-            viewModel.showMessage("تقبّل الله منك — ${ar(ayat)} آية في $done ركعات. بكرة تكمّل من بعدها.")
-        }
-        praying = false
-        start = log.startAyah
+        // Tomorrow continues after the last ayah recited tonight.
+        val last = plan[done - 1].last.globalNumber
+        log.startAyah = if (last >= 6236) 1 else last + 1
+        log.record(ayat)
+        viewModel.showMessage("تقبّل الله منك — ${ar(ayat)} آية في ${ar(done)} ركعات. بكرة تكمّل من بعدها.")
+        QiyamSession.plan = null
     }
 }
 
@@ -210,7 +217,8 @@ private fun QiyamPrayer(plan: List<RakahReading>, onStop: () -> Unit, onFinish: 
     val r = plan[index.coerceIn(0, plan.lastIndex)]
     val ink = Color(0xFFE9DDBE)
     val dim = Color(0xFF8D8468)
-    Dialog(onDismissRequest = onStop, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
+    androidx.activity.compose.BackHandler(onBack = onStop)
+    Box(Modifier.fillMaxSize().background(Color.Black).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
         val view = androidx.compose.ui.platform.LocalView.current
         DisposableEffect(Unit) {
             view.keepScreenOn = true
@@ -233,7 +241,7 @@ private fun QiyamPrayer(plan: List<RakahReading>, onStop: () -> Unit, onFinish: 
                         if (surah != 1 && surah != 9) Text("بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ", style = quranTextStyle(size * 0.8f), color = dim, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     }
                     Text(
-                        verses.joinToString(" ") { "${it.text} ﴿${ar(it.ayah)}﴾" },
+                        verses.joinToString(" ") { "${it.text.removePrefix("۞ ")} ﴿${ar(it.ayah)}﴾" },
                         style = quranTextStyle(size), color = ink, textAlign = TextAlign.Justify, modifier = Modifier.fillMaxWidth()
                     )
                 }

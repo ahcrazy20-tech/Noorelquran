@@ -129,7 +129,15 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsState()
             val launch by launchState
             MyApplicationTheme(themeMode = settings.themeMode) {
+                val dark = LocalNoorPalette.current.isDark
+                LaunchedEffect(dark) {
+                    // The app's own theme, not the phone's, decides the colour of the clock and battery icons.
+                    val clear = android.graphics.Color.TRANSPARENT
+                    val style = if (dark) androidx.activity.SystemBarStyle.dark(clear) else androidx.activity.SystemBarStyle.light(clear, clear)
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                }
                 NoorRootApp(viewModel, launch)
+                com.example.ui.daily.QiyamPrayerHost(viewModel)
                 CrashReportDialog()
             }
         }

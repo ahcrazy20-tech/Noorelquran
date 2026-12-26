@@ -409,7 +409,9 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     /** Called by the page view when the user swipes to another mushaf page. */
     fun onMushafPageChanged(page: Int) {
-        val first = store.page(page).firstOrNull() ?: return
+        // An ayah opened in the middle of this page stays the place to continue from.
+        val now = prefs.current
+        val first = store.verse(now.lastSurah, now.lastAyah)?.takeIf { it.page == page } ?: store.page(page).firstOrNull() ?: return
         readingStats.recordPage(page)
         noteReadingPage(page)
         khatmahStore.setResume(com.example.data.khatmah.KhatmahKind.READING, first.surah, first.ayah)

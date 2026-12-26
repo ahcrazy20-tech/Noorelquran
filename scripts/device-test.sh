@@ -18,10 +18,10 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell settings put secure immersive_mode_confirmations confirmed
 
-# An afternoon in Cairo.
+# Half past twelve in Cairo: after dhuhr, and the next hour has no other prayer.
 adb shell cmd alarm set-timezone Africa/Cairo
 adb shell settings put global auto_time 0
-adb shell cmd alarm set-time $(( ($(date +%s) / 86400 * 86400 + 14 * 3600 + 1200) * 1000 ))
+adb shell cmd alarm set-time $(( ($(date +%s) / 86400 * 86400 + 10 * 3600 + 1800) * 1000 ))
 sleep 2
 
 # Start as a returning user who already chose Cairo.
@@ -64,6 +64,7 @@ done
 echo "== qiyam prayer page =="
 open qiyam 3; for i in 1 2; do adb shell input swipe 540 1700 540 500 300; sleep 1; done
 tap "ابدأ الصلاة"; shot y1_qiyam_prayer; tap "الركعة التالية"; shot y2_qiyam_next; tap "كفاية كده"; sleep 1; shot y3_qiyam_done
+adb shell cat /data/data/$PKG/shared_prefs/noor_qiyam.xml | tr -d "\n"; echo
 
 playing() { sleep 12; adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='; }
 echo "== Google Assistant request =="
@@ -75,7 +76,8 @@ adb shell input keyevent KEYCODE_HOME
 adb shell cmd statusbar add-tile $TILE; adb shell cmd statusbar expand-settings; sleep 3; shot y5_tile
 adb shell cmd statusbar click-tile $TILE; playing; adb shell cmd statusbar collapse; alive tile
 adb shell am force-stop $PKG; adb shell cmd statusbar expand-settings; sleep 2
-echo "from a stopped app:"; adb shell cmd statusbar click-tile $TILE; playing; adb shell cmd statusbar collapse
+echo "from a stopped app:"; adb shell cmd statusbar click-tile $TILE; R=$(playing); echo "$R"; adb shell cmd statusbar collapse
+echo "$R" | grep -q PLAYING || { echo "::error::the tile did not start the recitation"; FAIL=1; }
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG; open today 4
 
 echo "== background sound (salawat reminder) =="
@@ -96,7 +98,7 @@ adb shell dumpsys activity services $PKG | grep -E 'ServiceRecord|isForeground' 
 adb logcat -d | grep -iE 'AudioHardening|SalawatReminder|SalawatService|AdhanPlayer|ForegroundServiceStartNotAllowed' | head -20
 adb shell dumpsys audio | grep -E "$UID_" | grep -E 'new player|event:|focus' | tail -12
 adb shell cmd statusbar expand-notifications; sleep 2; shot zz_salawat; adb shell cmd statusbar collapse
-if adb logcat -d | grep -E 'AudioHardening' | grep -q "$PKG"; then echo "::error::Android silenced the salawat reminder"; FAIL=1; fi
+if { adb logcat -d; adb shell dumpsys audio; } | grep -E 'AudioHardening' | grep -q "$PKG"; then echo "::error::Android silenced the salawat reminder"; FAIL=1; fi
 
 echo "== crashes =="
 adb logcat -b crash -d | head -60

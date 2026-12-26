@@ -150,7 +150,7 @@ private fun PartCard(part: HifzPart, tasks: List<HifzTask>, viewModel: NoorMainV
                 }
                 if (!t.done && current == t.page) {
                     verses.firstOrNull()?.let { v ->
-                        Text(v.text, fontFamily = AmiriFontFamily, fontSize = 19.sp, lineHeight = 34.sp, color = palette.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 4.dp))
+                        Text(v.text.removePrefix("۞ "), fontFamily = AmiriFontFamily, fontSize = 19.sp, lineHeight = 34.sp, color = palette.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 4.dp))
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Choice("افتح الصفحة", false, palette) { viewModel.openPage(t.page); onOpen("MUSHAF") }

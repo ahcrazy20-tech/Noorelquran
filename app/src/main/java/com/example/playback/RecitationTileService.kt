@@ -34,8 +34,8 @@ class RecitationTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val app = applicationContext
-        // Its own scope: the system may destroy the tile service as soon as the panel closes.
-        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch { RecitationLauncher.toggle(app) }
+        val player = QuranPlayer.get(app)
+        if (player.isPlaying.value) player.pause() else RecitationStartService.start(app)
     }
 
     override fun onDestroy() {
