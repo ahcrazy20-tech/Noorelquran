@@ -55,7 +55,10 @@ jobs:
           tail -25 emulator.log; adb devices
           [ $booted = 1 ] || { echo "::error::the emulator did not boot"; exit 1; }
           sleep 15
+      # "[device: mosque]" in the commit message drives only the mosque, to check a fix quickly.
       - name: Drive the app
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: ./scripts/device-test.sh app/build/outputs/apk/release/app-release.apk shots
       - name: Print screenshots
         if: always()

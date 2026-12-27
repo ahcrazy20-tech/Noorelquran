@@ -184,7 +184,7 @@ internal fun rememberRecited(viewModel: NoorMainViewModel): Recited {
     // The player reports its place a few times a second; in between, time simply goes on.
     val heard = remember(clock, isPlaying) { System.nanoTime() }
 
-    fun place(): Long {
+    fun heardPlace(): Long {
         val s = current ?: return 0
         val c: PlayClock? = clock
         val v = s.timings.verse(shown.ayah) ?: return s.timeline.startMs
@@ -194,6 +194,8 @@ internal fun rememberRecited(viewModel: NoorMainViewModel): Recited {
         val part = if (c.durationMs > 0 && !c.continuous) (c.positionMs + since) / c.durationMs.toFloat() else 0f
         return v.fromMs + ((v.toMs - v.fromMs - 1) * part.coerceIn(0f, 1f)).toLong()
     }
+    // While nothing is recited the words rest in full light instead of halfway through a fade.
+    fun place(): Long = heardPlace().let { if (isPlaying && nowPlaying != null) it else current?.timeline?.settled(it) ?: it }
     return Recited(shown, current?.timeline, timed && reciter.timesWords, ::place)
 }
 

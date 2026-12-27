@@ -181,7 +181,7 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val j = job ?: return
         // Nothing is on screen during the quick bake, so take most of the time. After it, never more
         // than about as long as the frame itself takes.
-        val budget = pixelsPerMs * if (j.quick) 80f else (frameMs * 0.6f).coerceIn(7f, 150f)
+        val budget = pixelsPerMs * if (j.quick) 80f else (frameMs * 0.6f).coerceIn(7f, 500f)
         var spent = 0f
         while (job === j && spent < budget) {
             // Small enough for a slow phone, big enough not to waste a fast one.
@@ -212,6 +212,7 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_CUBE_MAP)
             if (j.quick) {
                 onReady(true)
+                Log.i(TAG, "The hall can be seen")
                 val size = bestSize()
                 val seconds = 6f * size * size / pixelsPerMs / 1000
                 // A very slow phone keeps the small one.

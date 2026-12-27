@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color as Ink
 import android.graphics.PorterDuff
 import android.opengl.GLSurfaceView
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -187,15 +188,18 @@ fun MosqueScreen(viewModel: NoorMainViewModel, onClose: () -> Unit) {
 
     // The ayah is painted off the screen, only when it changes, and handed to the renderer.
     val recited = rememberRecited(viewModel)
-    val where by rememberUpdatedState(recited.place)
+    // The whole object: two references to one local function are equal, so the state would keep the first one,
+    // which knows nothing of the clock, and the words would stand still.
+    val latest by rememberUpdatedState(recited)
     LaunchedEffect(recited.timeline, recited.byWord) {
         val timeline = recited.timeline ?: return@LaunchedEffect
         if (!capable) return@LaunchedEffect
         withContext(Dispatchers.Default) {
             val painter = AyahPainter(context, TEXT_WIDE, TEXT_WIDE, recited.byWord)
             var painted = -1
+            var slide = -1
             while (isActive) {
-                val ms = where()
+                val ms = latest.place()
                 val look = painter.look(timeline, ms)
                 if (look != painted) {
                     painted = look
@@ -205,6 +209,8 @@ fun MosqueScreen(viewModel: NoorMainViewModel, onClose: () -> Unit) {
                     c.translate(0f, -TEXT_TOP.toFloat())
                     painter.draw(c, timeline, ms, Caption())
                     renderer.write(b)
+                    val now = timeline.indexAt(ms)
+                    if (now != slide) { slide = now; Log.i("Mosque", "The words: slide $now, ayah ${timeline.slides[now].ayah}") }
                 }
                 delay(30)
             }

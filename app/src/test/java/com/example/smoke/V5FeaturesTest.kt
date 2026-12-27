@@ -113,6 +113,18 @@ class V5FeaturesTest {
     }
 
     @Test
+    fun pausedWordsRestInFullLight() {
+        val line = AyahTimeline.build(timings(112, 4) { 3 }, 1, Quran.ayahsOfSurah(context, 112).map { it.text })!!
+        line.slides.forEachIndexed { i, s ->
+            for (ms in listOf(s.startMs, (s.startMs + s.endMs) / 2, s.endMs - 1)) {
+                val at = line.settled(ms)
+                assertEquals(i, line.indexAt(at))
+                assertTrue(at - s.startMs >= 260 && s.endMs - at >= 260)
+            }
+        }
+    }
+
+    @Test
     fun everySceneDrawsWithTheAyah() {
         val texts = Quran.ayahsOfSurah(context, 112).map { it.text }
         val line = AyahTimeline.build(timings(112, 4) { 3 }, 1, texts)!!

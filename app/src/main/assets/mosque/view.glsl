@@ -87,7 +87,8 @@ void main() {
     if (on > 0.0) {
         vec4 a = ayah(u, 0.0) * on;
         c += gold * gold * glow(u) * on * (.16 + .50 * uVoice);
-        c = c * (1.0 - a.a) + pow(a.rgb, vec3(2.2)) * (1.0 + .25 * uVoice);
+        // The colour was multiplied by its alpha when it was painted: undo that before the curve.
+        c = c * (1.0 - a.a) + pow(min(a.rgb / max(a.a, .004), 1.0), vec3(2.2)) * a.a * (1.0 + .25 * uVoice);
     }
     vec2 e = s / uZoom, corner = vec2(uScreen.x / uScreen.y, 1.0);
     c *= 1.0 - .34 * dot(e, e) / dot(corner, corner);
