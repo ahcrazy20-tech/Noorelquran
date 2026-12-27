@@ -50,6 +50,7 @@ import com.example.studio.SceneRenderer
 import com.example.studio.StudioState
 import com.example.studio.StudioViewModel
 import com.example.studio.VideoFormat
+import com.example.stories.StoryFilm
 import com.example.ui.daily.Choice
 import com.example.ui.daily.Choices
 import com.example.ui.daily.DailyPage
@@ -91,6 +92,9 @@ fun StudioScreen(studio: StudioViewModel) {
                 .aspectRatio(spec.format.width / spec.format.height.toFloat())
                 .clip(shape).border(1.dp, palette.accent.copy(alpha = 0.4f), shape).testTag("studio_preview")
             if (done != null) Player(done.file, frame)
+            else if (spec.scene == Scene.STORY) StoryView(spec.surah, timeline, studio.caption(spec), spec.highlight, frame) { t ->
+                timeline?.let { it.startMs + t % it.lengthMs.coerceAtLeast(1) } ?: 0L
+            }
             else SceneView(spec.scene, spec.photo, timeline, studio.caption(spec), spec.highlight, frame) { t ->
                 timeline?.let { it.startMs + t % it.lengthMs.coerceAtLeast(1) } ?: 0L
             }
@@ -141,7 +145,8 @@ fun StudioScreen(studio: StudioViewModel) {
             Panel(palette) {
                 Title("الخلفية", palette)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Scene.entries.forEach { scene ->
+                    val told = StoryFilm.covers(spec.surah, spec.from, spec.to)
+                    Scene.entries.filter { it != Scene.STORY || told }.sortedBy { it != Scene.STORY }.forEach { scene ->
                         SceneTile(scene, spec.scene == scene, palette) {
                             if (scene == Scene.PHOTO) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             else studio.update { it.copy(scene = scene) }
@@ -167,7 +172,7 @@ fun StudioScreen(studio: StudioViewModel) {
 @Composable
 private fun SceneTile(scene: Scene, selected: Boolean, palette: NoorPalette, onClick: () -> Unit) {
     val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, scene) {
-        if (scene != Scene.PHOTO) value = withContext(Dispatchers.Default) { SceneRenderer(scene, 180, 300).thumbnail(3_000).asImageBitmap() }
+        if (scene != Scene.PHOTO && scene != Scene.STORY) value = withContext(Dispatchers.Default) { SceneRenderer(scene, 180, 300).thumbnail(3_000).asImageBitmap() }
     }
     val shape = RoundedCornerShape(14.dp)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp).clickable(onClick = onClick).testTag("scene_${scene.name}")) {

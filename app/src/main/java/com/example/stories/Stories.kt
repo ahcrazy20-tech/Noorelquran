@@ -102,6 +102,8 @@ class StoriesStore private constructor(context: Context) {
         prefs.edit().putStringSet("done", now).apply()
     }
 
+    fun finish(key: String) { if (key !in _done.value) toggle(key) }
+
     companion object {
         @Volatile private var instance: StoriesStore? = null
         fun get(context: Context): StoriesStore = instance ?: synchronized(this) { instance ?: StoriesStore(context.applicationContext).also { instance = it } }
