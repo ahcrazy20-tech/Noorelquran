@@ -90,6 +90,7 @@ object DayBrief {
         HifzPlanStore.get(context).apply { refresh(now) }.state.value.takeIf { it.settings.active }?.today?.let { d ->
             append("🎯 **الحفظ:** ").append(if (d.complete) "خلّصت خطة النهارده 🌟" else "خلّصت ${ar(d.done)} من ${ar(d.tasks.size)}").append('\n')
         }
+        com.example.teacher.TeacherStore.get(context).takeIf { it.state.value.on }?.let { append("👨‍🏫 **درس النهارده:** ").append(it.summary(now)).append('\n') }
         val fasts = FastLog.get(context).state.value
         val ramadan = RamadanCalendar.info(NoorPreferences.get(context).current, now)
         if (ramadan.inside) append("🌙 **رمضان:** اليوم ${ar(ramadan.dayNumber)} • ${fasts.of(today).arabicName}\n")

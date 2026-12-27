@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: alarms]"*) ONLY=alarms;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: alarms]"*) ONLY=alarms;; esac
 
 crashes() {
   echo "== crashes =="
@@ -78,9 +78,9 @@ PY
   sleep 2
 }
 
-for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer hisn ramadan zakat arqibla umrah kids home search studio sky routines stories hajj}; do
+for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer hisn ramadan zakat arqibla umrah kids home search studio sky routines stories hajj teacher}; do
   open "$s" 4; shot "$s"; alive "$s"
-  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|prayer|studio|sky|stories|hajj) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
+  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|prayer|studio|sky|stories|hajj|teacher) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
 
 # A new process that has already been told "later" about the published version.
@@ -252,6 +252,15 @@ adb shell pm grant $PKG android.permission.RECORD_AUDIO
 open live 5; shot q0_live; alive live; adb shell input keyevent KEYCODE_BACK; sleep 2; alive live_closed
 fi
 [ "$ONLY" = live ] && crashes
+
+if [ -z "$ONLY" ] || [ "$ONLY" = teacher ]; then
+echo "== the teacher =="
+open teacher 5; tap "ابدأ مع معلّمي"; sleep 2; shot w1_teacher; alive teacher
+adb shell cat /data/data/$PKG/shared_prefs/noor_teacher.xml | tr -d "\n" | grep -q 'name="on" value="true"' || { echo "::error::the teacher did not begin"; FAIL=1; }
+adb shell dumpsys alarm | grep -A3 "$PKG" | grep -c "noor.ALARM" | sed 's/^/alarms set: /'
+open today 4; shot w2_today
+fi
+[ "$ONLY" = teacher ] && crashes
 
 if [ "$ONLY" != alarms ]; then # every screen, then straight to what rings by itself
 echo "== qiyam prayer page =="

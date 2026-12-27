@@ -28,7 +28,7 @@ data class StatsSnapshot(
 )
 
 /** Tracks reading activity locally: daily pages, recitations and dhikr, streaks and achievements. */
-class ReadingStats private constructor(context: Context) {
+class ReadingStats private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("noor_stats", Context.MODE_PRIVATE)
     private val counters = context.getSharedPreferences("noor_settings", Context.MODE_PRIVATE)
     private val _snapshot = MutableStateFlow(compute())
@@ -36,6 +36,7 @@ class ReadingStats private constructor(context: Context) {
 
     fun recordPage(page: Int) {
         if (page !in 1..604) return
+        com.example.teacher.TeacherStore.get(context).active()
         val key = "pages|${dayKey(0)}"
         val set = prefs.getStringSet(key, emptySet()).orEmpty()
         val p = page.toString()

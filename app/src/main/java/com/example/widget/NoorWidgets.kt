@@ -47,6 +47,8 @@ object NoorWidgets {
         return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
+    fun openPageIntent(context: Context, code: Int, page: String): PendingIntent = openApp(context, code) { putExtra(EXTRA_OPEN_TAB, page) }
+
     fun openSurahIntent(context: Context, code: Int, surah: Int, ayah: Int = 1): PendingIntent =
         openApp(context, code) { putExtra(EXTRA_OPEN_SURAH, surah); putExtra(EXTRA_OPEN_AYAH, ayah) }
 
