@@ -23,3 +23,6 @@ days = {str(today - i): ("11221", "22222", "12321", "22422", "11111")[i % 5] + s
 days[str(today)] = "120000"
 prefs("noor_salah", {"days": json.dumps(days), "qada": json.dumps({"ASR": 5, "FAJR": 3})})
 prefs("noor_qiyam", {"nights": json.dumps({str(today - i): (10, 100, 40, 0, 200)[i % 5] for i in range(1, 14)})})
+prefs("noor_fasting", {"days": json.dumps({str(today - i): k for i, k in ((3, "3"), (6, "4"), (10, "3"))})})
+prefs("noor_ramadan", {"prep": ""})
+prefs("noor_zakat", {"cash": "120000", "gold21": "100", "goldPrice": "7000"})

@@ -56,15 +56,43 @@ PY
   sleep 2
 }
 
-for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer}; do
+for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer ramadan zakat arqibla studio}; do
   open "$s" 4; shot "$s"; alive "$s"
-  case "$s" in today|hub|hifzplan|salah|qiyam|appointments) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
+  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|studio) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
 
 echo "== qiyam prayer page =="
 open qiyam 3; for i in 1 2; do adb shell input swipe 540 1700 540 500 300; sleep 1; done
 tap "ابدأ الصلاة"; shot y1_qiyam_prayer; tap "الركعة التالية"; shot y2_qiyam_next; tap "كفاية كده"; sleep 1; shot y3_qiyam_done
 adb shell cat /data/data/$PKG/shared_prefs/noor_qiyam.xml | tr -d "\n"; echo
+
+echo "== Ramadan tabs =="
+open ramadan 3; tap "الإمساكية"; shot v1_imsakiyah; tap "الصيام والقضاء"; shot v2_fasts
+
+echo "== a video of the ayat =="
+which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+open studio 12; shot v3_studio; tap "اعمل الفيديو"; shot v4_working
+VIDEO=; T0=$(date +%s)
+for i in $(seq 1 60); do
+  sleep 5; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 mp4 | tr -d '\r')
+  [ -n "$VIDEO" ] && break
+done
+echo "exported in $(( $(date +%s) - T0 ))s: $VIDEO"; sleep 3; shot v5_done; alive studio
+if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/v.mp4; then
+  ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,avg_frame_rate,nb_frames,duration,sample_rate -of compact /tmp/v.mp4
+  ffmpeg -v error -i /tmp/v.mp4 -f null - 2>&1 | head -5
+  ffmpeg -hide_banner -i /tmp/v.mp4 -af volumedetect,silencedetect=n=-45dB:d=0.4 -vn -f null - 2>&1 | grep -E 'mean_volume|max_volume|silence_'
+  for t in 1 4 8; do ffmpeg -v error -ss $t -i /tmp/v.mp4 -frames:v 1 -y "$OUT/v6_frame_$t.png"; done
+else echo "::error::no video was made"; FAIL=1; adb logcat -d | grep -iE 'studio|codec|EGL|muxer' | tail -30; fi
+
+echo "== cinema =="
+adb shell am force-stop $PKG; open cinema 15; shot v7_cinema; sleep 5; shot v8_cinema; alive cinema
+adb shell input keyevent KEYCODE_BACK; adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG
+
+echo "== the assistant does what it is asked, without a key =="
+open voice 4; shot v9_voice; tap "صحيني للقيام"; sleep 2; shot w1_ask; tap "نفّذ"; shot w2_done
+adb shell cat /data/data/$PKG/shared_prefs/noor_daily.xml | tr -d "\n" | grep -q LAST_THIRD && echo "qiyam alarm is on" || { echo "::error::the assistant did not set the alarm"; FAIL=1; }
+tap "فاضلي إيه النهارده"; shot w3_brief; alive assistant_actions
 
 playing() { sleep 12; adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='; }
 echo "== Google Assistant request =="
@@ -99,6 +127,10 @@ adb logcat -d | grep -iE 'AudioHardening|SalawatReminder|SalawatService|AdhanPla
 adb shell dumpsys audio | grep -E "$UID_" | grep -E 'new player|event:|focus' | tail -12
 adb shell cmd statusbar expand-notifications; sleep 2; shot zz_salawat; adb shell cmd statusbar collapse
 if { adb logcat -d; adb shell dumpsys audio; } | grep -E 'AudioHardening' | grep -q "$PKG"; then echo "::error::Android silenced the salawat reminder"; FAIL=1; fi
+
+echo "== inside Ramadan (20 Feb 2027, before maghrib) =="
+adb shell am force-stop $PKG; adb shell cmd alarm set-time 1803135600000; sleep 2
+open today 5; shot x1_today_ramadan; open ramadan 3; shot x2_ramadan; adb shell input swipe 540 1700 540 500 300; sleep 1; shot x3_ramadan; alive ramadan_day
 
 echo "== crashes =="
 adb logcat -b crash -d | head -60

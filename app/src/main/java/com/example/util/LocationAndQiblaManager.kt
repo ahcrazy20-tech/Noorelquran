@@ -36,6 +36,9 @@ data class CompassReading(
     val accuracy: Int
 )
 
+/** Where the back camera points: [headingDegrees] from true north, [pitchDegrees] above the horizon. */
+data class CameraAim(val headingDegrees: Float, val pitchDegrees: Float, val accuracy: Int)
+
 class LocationAndQiblaManager(private val context: Context) {
 
     private val fusedClient by lazy { LocationServices.getFusedLocationProviderClient(context) }
@@ -187,6 +190,42 @@ class LocationAndQiblaManager(private val context: Context) {
             sensorManager.registerListener(listener, magnet, SensorManager.SENSOR_DELAY_GAME)
         }
         awaitClose { sensorManager.unregisterListener(listener) }
+    }
+
+    /** Direction of the back camera, held up in any way, corrected to true north and smoothed. */
+    fun observeCamera(latitude: Double, longitude: Double): Flow<CameraAim> = callbackFlow {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val rotation = manager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        if (manager == null || rotation == null) {
+            close()
+            return@callbackFlow
+        }
+        val declination = GeomagneticField(latitude.toFloat(), longitude.toFloat(), 0f, System.currentTimeMillis()).declination
+        val m = FloatArray(9)
+        var east = 0.0
+        var north = 0.0
+        var up = 0.0
+        var started = false
+        var accuracy = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
+                SensorManager.getRotationMatrixFromVector(m, event.values)
+                // The camera looks along the phone's -Z axis; the matrix turns it into east, north and up.
+                val k = if (started) 0.2 else 1.0
+                started = true
+                east += k * (-m[2] - east)
+                north += k * (-m[5] - north)
+                up += k * (-m[8] - up)
+                val heading = ((Math.toDegrees(atan2(east, north)) + declination + 720.0) % 360.0).toFloat()
+                trySend(CameraAim(heading, Math.toDegrees(atan2(up, sqrt(east * east + north * north))).toFloat(), accuracy))
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, acc: Int) { accuracy = acc }
+        }
+        manager.registerListener(listener, rotation, SensorManager.SENSOR_DELAY_GAME)
+        manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)?.let { manager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
+        awaitClose { manager.unregisterListener(listener) }
     }
 
     companion object {

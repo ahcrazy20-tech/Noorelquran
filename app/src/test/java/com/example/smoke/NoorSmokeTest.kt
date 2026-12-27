@@ -82,6 +82,13 @@ class NoorSmokeTest {
             compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
             compose.waitForIdle()
         }
+        // v5.0 pages (the camera qibla is skipped like the camera mushaf).
+        listOf("ramadan", "zakat", "studio").forEach { key ->
+            compose.onNodeWithTag("open_more").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
         // New pages from the hub (camera is skipped: no camera under Robolectric).
         listOf("khatmat", "journey", "ask", "topics").forEach { key ->
             compose.onNodeWithTag("open_more").performClick()

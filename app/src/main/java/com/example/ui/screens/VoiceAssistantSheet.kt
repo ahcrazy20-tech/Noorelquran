@@ -70,7 +70,10 @@ private val EXAMPLES = listOf(
     "فسّر الآية",
     "دوّر على آيات عن الصبر",
     "افتح جزء عم",
-    "رحلة مع السورة"
+    "رحلة مع السورة",
+    "سجّل إني صليت العصر جماعة",
+    "صحيني للقيام",
+    "فاضلي إيه النهارده"
 )
 
 /** "Hey Noor": talk to the app in Egyptian or standard Arabic; it acts and answers by voice. */

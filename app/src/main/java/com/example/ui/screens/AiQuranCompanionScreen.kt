@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -101,6 +102,7 @@ import com.example.ui.viewmodel.NoorMainViewModel
 import com.example.ui.viewmodel.QuranAiCompanionViewModel
 
 private val QUICK_PROMPTS = listOf(
+    "فاضلي إيه النهارده",
     "فسّر لي الآية التي أقرؤها الآن",
     "ما أحكام التجويد في هذه الآية؟",
     "اقترح لي خطة حفظ لجزء عمّ في شهر",
@@ -116,8 +118,11 @@ fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel
     val localStatus by aiViewModel.localStatus.collectAsState()
     var showAiSettings by remember { mutableStateOf(false) }
 
-    if (!ai.hasAnyKey && localStatus !is com.example.data.ai.LocalAi.Status.Ready) {
-        AiSetupScreen(aiViewModel, palette)
+    // Without a key the assistant still does what it is asked; only its answers need a model.
+    val messages by aiViewModel.messages.collectAsState()
+    var commandsOnly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (!ai.hasAnyKey && localStatus !is com.example.data.ai.LocalAi.Status.Ready && !commandsOnly && messages.size <= 1) {
+        AiSetupScreen(aiViewModel, palette) { commandsOnly = true }
     } else {
         AiChatScreen(aiViewModel, mainViewModel, ai, palette, onOpenSettings = { showAiSettings = true })
     }
@@ -131,7 +136,7 @@ fun AiQuranCompanionScreen(aiViewModel: QuranAiCompanionViewModel, mainViewModel
 // =====================================================================================
 
 @Composable
-private fun AiSetupScreen(aiViewModel: QuranAiCompanionViewModel, palette: NoorPalette) {
+private fun AiSetupScreen(aiViewModel: QuranAiCompanionViewModel, palette: NoorPalette, onCommands: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -161,6 +166,11 @@ private fun AiSetupScreen(aiViewModel: QuranAiCompanionViewModel, palette: NoorP
                     modifier = Modifier.padding(top = 6.dp)
                 )
             }
+        }
+        NoorCard(highlighted = true) {
+            Text("اطلب من غير مفتاح ولا إنترنت", style = MaterialTheme.typography.titleMedium, color = palette.accent)
+            Text("«سجّل إني صليت العصر جماعة»، «صحيني للقيام»، «فاضلي إيه النهارده»", style = MaterialTheme.typography.bodyMedium, color = palette.text, modifier = Modifier.padding(vertical = 6.dp))
+            Button(onClick = onCommands, colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background), modifier = Modifier.fillMaxWidth().testTag("ai_commands")) { Text("جرّب دلوقتي") }
         }
         LocalAiCard(palette, showSpeech = false)
         Text("أو استخدم موديلات السحابة الأقوى بمفتاح مجاني:", color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
@@ -372,7 +382,9 @@ private fun AiChatScreen(
                     palette = palette,
                     isLastAnswer = !message.isUser && message == messages.lastOrNull() && message.id != "welcome",
                     onRegenerate = { aiViewModel.regenerateLast(contextToSend, refSurah, refAyah) },
-                    onOpenAyah = { s, a -> mainViewModel.openAyah(s, a); mainViewModel.navigate("MUSHAF") }
+                    onOpenAyah = { s, a -> mainViewModel.openAyah(s, a); mainViewModel.navigate("MUSHAF") },
+                    onConfirm = { aiViewModel.confirmActions(message.id) },
+                    onDecline = { aiViewModel.declineActions(message.id) }
                 )
             }
         }
@@ -380,7 +392,17 @@ private fun AiChatScreen(
         chatError?.let {
             Text(it, color = palette.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp)) {
+        val knowsMyDay by aiViewModel.knowsMyDay.collectAsState()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
+            FilterChip(
+                selected = knowsMyDay,
+                onClick = {
+                    aiViewModel.setKnowsMyDay(!knowsMyDay)
+                    mainViewModel.showMessage(if (knowsMyDay) "المساعد مش هيشوف سجلاتك" else "صلاتك ووردك وصيامك هيتبعتوا مع أسئلتك للموديل اللي بترد بيه")
+                },
+                label = { Text("يعرف يومي", style = MaterialTheme.typography.labelSmall) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent.copy(alpha = 0.2f), selectedLabelColor = palette.accent, labelColor = palette.textSecondary)
+            )
             FilterChip(
                 selected = useReadingContext,
                 onClick = { useReadingContext = !useReadingContext },
@@ -401,7 +423,7 @@ private fun AiChatScreen(
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it.take(2000) },
-                placeholder = { Text("اسأل عن آية، حكم تجويد، أو خطة حفظ…") },
+                placeholder = { Text("اسأل، أو اطلب حاجة تتعمل…") },
                 maxLines = 5,
                 colors = noorFieldColors(palette),
                 shape = RoundedCornerShape(20.dp),
@@ -437,7 +459,7 @@ private fun AiChatScreen(
 }
 
 @Composable
-private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswer: Boolean, onRegenerate: () -> Unit, onOpenAyah: (Int, Int) -> Unit = { _, _ -> }) {
+private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswer: Boolean, onRegenerate: () -> Unit, onOpenAyah: (Int, Int) -> Unit = { _, _ -> }, onConfirm: () -> Unit = {}, onDecline: () -> Unit = {}) {
     val clipboard = LocalClipboardManager.current
     val shape = if (message.isUser) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (message.isUser) Arrangement.Start else Arrangement.End) {
@@ -459,6 +481,7 @@ private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswe
                 }
             } else {
                 MarkdownText(markdown = message.text, color = palette.text)
+                if (message.actions.isNotEmpty()) ActionsCard(message, palette, onConfirm, onDecline)
                 if (message.unverified.isNotEmpty()) {
                     Text(
                         "⚠️ تنبيه: هذا النص ليس مطابقاً لنص المصحف، لا تعتمد عليه: " + message.unverified.joinToString(" • ") { "«${it.take(80)}»" },
@@ -479,6 +502,25 @@ private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswe
                     }
                 }
             }
+        }
+    }
+}
+
+/** What the assistant offers to do, and the user's yes or no. */
+@Composable
+private fun ActionsCard(message: AiChatMessage, palette: NoorPalette, onConfirm: () -> Unit, onDecline: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(palette.surface).padding(10.dp).testTag("ai_actions"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        message.actions.forEach { Text(it.summary, color = palette.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
+        when (message.actionsState) {
+            com.example.ui.viewmodel.ActionsState.WAITING -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onConfirm, colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background), modifier = Modifier.weight(1f).testTag("ai_actions_yes")) { Text("نفّذ") }
+                OutlinedButton(onClick = onDecline, modifier = Modifier.weight(1f)) { Text("لأ", color = palette.accent) }
+            }
+            com.example.ui.viewmodel.ActionsState.DONE -> Text("✓ اتنفّذ", color = palette.highlight, style = MaterialTheme.typography.labelLarge)
+            com.example.ui.viewmodel.ActionsState.DECLINED -> Text("اتلغى", color = palette.textSecondary, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
