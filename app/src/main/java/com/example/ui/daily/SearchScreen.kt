@@ -136,6 +136,10 @@ private fun Results(viewModel: NoorMainViewModel, query: String, palette: NoorPa
     if (surahs.isNotEmpty()) Group("السور", surahs.size, palette) {
         surahs.take(5).forEach { s -> Hit("سورة ${s.nameArabic}", "${s.revelationType} • ${ar(s.ayahCount)} آية • صفحة ${ar(s.startPage)}", palette) { ayah(s.number, 1) } }
     }
+    val stories = remember(query) { com.example.stories.Stories.search(query) }
+    if (stories.isNotEmpty()) Group("قصص القرآن", stories.size, palette) {
+        stories.take(4).forEach { s -> Hit("${s.glyph} ${s.name}", "${ar(s.ayat)} آية", palette, "search_story_${s.key}") { viewModel.storyToOpen = s.key; onOpen("stories") } }
+    }
     if (features.isNotEmpty()) Group("المميزات", features.size, palette) {
         features.forEach { f -> Hit("${f.glyph} ${f.title}", f.description, palette, "search_${f.key}") { onOpen(f.key) } }
     }
@@ -155,7 +159,7 @@ private fun Results(viewModel: NoorMainViewModel, query: String, palette: NoorPa
                 if (!all && found.size > 8) Text("اعرض أكتر", color = palette.accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { all = true }.padding(vertical = 12.dp))
             }
         }
-        place == null && page == null && surahs.isEmpty() && features.isEmpty() && reciters.isEmpty() && adhkar.isEmpty() ->
+        place == null && page == null && surahs.isEmpty() && features.isEmpty() && reciters.isEmpty() && adhkar.isEmpty() && stories.isEmpty() ->
             Label("مفيش نتيجة. جرّب كلمة أقصر، أو دوّر بالمعنى من «اسأل المصحف».", palette)
     }
 }

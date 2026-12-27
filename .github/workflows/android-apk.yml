@@ -42,6 +42,14 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug
 
+      # Robolectric downloads its Android system jars from Maven inside the tests, and that fails at times.
+      - name: Keep Robolectric's Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
       - name: Smoke tests (data + every screen opens)
         run: gradle testDebugUnitTest --tests "com.example.smoke.*" --tests "com.example.ExampleRobolectricTest"
 

@@ -58,9 +58,9 @@ PY
   sleep 2
 }
 
-for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer hisn ramadan zakat arqibla umrah kids home search studio}; do
+for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer hisn ramadan zakat arqibla umrah kids home search studio sky routines stories hajj}; do
   open "$s" 4; shot "$s"; alive "$s"
-  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|prayer|studio) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
+  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|prayer|studio|sky|stories|hajj) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
 
 echo "== qiyam prayer page =="
@@ -82,6 +82,42 @@ echo "== hisn al-muslim =="
 open hisn 4; shot h1_hisn; open adhkar 4; shot h2_reader; adb shell input tap 540 700; sleep 2; adb shell input tap 540 900; sleep 2; shot h3_counted
 adb shell cat /data/data/$PKG/shared_prefs/noor_settings.xml | grep -q 'hisn.h' && echo "adhkar are counted" || { echo "::error::the adhkar counter was not saved"; FAIL=1; }
 alive hisn
+
+echo "== the sky: another hour, the wallpaper, the screen saver =="
+open sky 4; adb shell input swipe 540 1516 330 1516 500; sleep 1; shot n1_sky_later
+WP=$PKG/com.example.sky.SkyWallpaper
+adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER --ecn android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT $WP | grep -E 'Error|Starting'
+sleep 6; shot n2_wallpaper_preview
+for word in "Set wallpaper" "SET WALLPAPER" "Set on" "Apply" "Set"; do
+  adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1
+  adb shell cat /sdcard/w.xml | grep -q "text=\"$word" && { tap "$word"; sleep 2; }
+  adb shell dumpsys wallpaper | grep -q SkyWallpaper && break
+done
+sleep 2; shot n3_wallpaper_where
+for word in "Home and lock" "Home screen and lock" "Home & lock" "Home screen"; do
+  adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1
+  adb shell cat /sdcard/w.xml | grep -q "text=\"$word" && { tap "$word"; break; }
+done
+sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 4; shot n4_home
+adb shell dumpsys wallpaper | grep -m1 SkyWallpaper && echo "the sky is the wallpaper" || echo "::warning::the wallpaper could not be set by the script"
+adb shell settings put secure screensaver_enabled 1; adb shell settings put secure screensaver_components $PKG/com.example.sky.SkyDream
+adb shell settings put secure screensaver_default_component $PKG/com.example.sky.SkyDream
+adb shell service call dreams 1 # IDreamManager.dream()
+sleep 8; shot n5_dream; adb shell dumpsys dreams | grep -iE 'mCurrentDream|name=|isDreaming' | head -4
+adb shell dumpsys activity services $PKG | grep -q SkyDream && echo "the screen saver runs" || echo "::warning::the screen saver did not start"
+adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell input keyevent KEYCODE_MENU; adb shell wm dismiss-keyguard; sleep 1
+adb shell dumpsys activity exit-info $PKG | grep -E "reason|description" | head -4
+fresh; alive sky
+
+echo "== a story of the Quran =="
+open stories 3; adb shell input swipe 540 1700 540 700 300; sleep 1; tap "🌊 موسى"; shot q1_story; tap "▶ اسمع"; sleep 14; shot q2_story_playing
+R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"
+echo "$R" | grep -q PLAYING && echo "$R" | grep -q "القصص" || { echo "::error::the story is not playing"; FAIL=1; }
+adb shell input keyevent KEYCODE_MEDIA_STOP; alive stories
+
+echo "== hajj counter =="
+open hajj 3; for k in 1 2 3; do adb shell input swipe 540 1700 540 1000 300; sleep 1; done; shot j0_hajj_steps
+open today 2; open hajj 3; tap "ابدأ الحج"; shot j1_hajj; adb shell cat /data/data/$PKG/shared_prefs/noor_hajj.xml | tr -d "\n"; echo; alive hajj
 
 echo "== umrah counter =="
 open umrah 3; tap "ابدأ العمرة"; shot u1_ihram
@@ -132,6 +168,8 @@ adb shell input keyevent KEYCODE_BACK; adb shell input keyevent KEYCODE_MEDIA_ST
 echo "== the assistant does what it is asked, without a key =="
 fresh; open voice 4; shot w0_voice; tap "صحيني للقيام"; sleep 2; shot w1_ask; tap "نفّذ"; shot w2_done
 adb shell cat /data/data/$PKG/shared_prefs/noor_daily.xml | tr -d "\n" | grep -q LAST_THIRD && echo "qiyam alarm is on" || { echo "::error::the assistant did not set the alarm"; FAIL=1; }
+open voice 4; tap "كل يوم بعد الفجر"; sleep 2; shot w4_routine; tap "نفّذ"; sleep 1
+adb shell cat /data/data/$PKG/shared_prefs/noor_routines.xml | tr -d "\n" | grep -q 'FAJR' && echo "the routine is saved" || { echo "::error::the assistant did not make the routine"; FAIL=1; }
 open voice 4; tap "فاضلي إيه النهارده"; shot w3_brief; alive assistant_actions
 
 playing() { sleep 12; adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='; }
@@ -146,6 +184,26 @@ adb shell cmd statusbar click-tile $TILE; playing; adb shell cmd statusbar colla
 adb shell am force-stop $PKG; adb shell cmd statusbar expand-settings; sleep 2
 echo "from a stopped app:"; adb shell cmd statusbar click-tile $TILE; R=$(playing); echo "$R"; adb shell cmd statusbar collapse
 echo "$R" | grep -q PLAYING || { echo "::error::the tile did not start the recitation"; FAIL=1; }
+adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG; open today 4
+
+echo "== a routine starts by itself, with the app closed =="
+adb shell am force-stop $PKG
+read RH RM < <(adb shell "date -d @$(( $(adb shell date +%s | tr -d '\r') + 150 )) '+%H %M'" | tr -d '\r')
+python3 - "$RH" "$RM" > /tmp/noor_routines.xml <<'PY'
+import json, sys
+from xml.sax.saxutils import escape
+r = [{"id": "t1", "s": [36, 67], "p": "", "o": 0, "h": int(sys.argv[1]), "m": int(sys.argv[2]), "w": [], "r": "", "x": 10, "on": True}]
+print("<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"list\">" + escape(json.dumps(r)) + "</string></map>")
+PY
+adb push /tmp/noor_routines.xml /data/local/tmp/ >/dev/null
+adb shell "cp /data/local/tmp/noor_routines.xml /data/data/$PKG/shared_prefs/ && chown $UID_:$UID_ /data/data/$PKG/shared_prefs/noor_routines.xml && restorecon /data/data/$PKG/shared_prefs/noor_routines.xml"
+open routines 5; shot t1_routines; adb shell input keyevent KEYCODE_HOME; sleep 1; adb shell am kill $PKG
+echo "now $(adb shell date '+%H:%M:%S' | tr -d '\r'), the routine is at $RH:$RM"
+ON=; for i in $(seq 1 24); do sleep 10; adb shell dumpsys media_session | grep -A25 "$PKG" | grep -q 'PLAYING' && { ON=1; break; }; done
+R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"; adb shell date '+%H:%M:%S'
+[ -n "$ON" ] && echo "$R" | grep -q "يس" && echo "the routine plays" || { echo "::error::the routine did not start"; FAIL=1; adb logcat -d | grep -iE 'RecitationStart|ForegroundService' | tail -10; }
+# "would be muted" is only a notice about the stricter rule for apps that target API 37.
+if adb shell dumpsys audio | grep AudioHardening | grep -v "would be" | grep -q "$PKG"; then echo "::error::Android silenced the routine"; FAIL=1; fi
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG; open today 4
 
 echo "== background sound (salawat reminder) =="
@@ -166,7 +224,7 @@ adb shell dumpsys activity services $PKG | grep -E 'ServiceRecord|isForeground' 
 adb logcat -d | grep -iE 'AudioHardening|SalawatReminder|SalawatService|AdhanPlayer|ForegroundServiceStartNotAllowed' | head -20
 adb shell dumpsys audio | grep -E "$UID_" | grep -E 'new player|event:|focus' | tail -12
 adb shell cmd statusbar expand-notifications; sleep 2; shot zz_salawat; adb shell cmd statusbar collapse
-if { adb logcat -d; adb shell dumpsys audio; } | grep -E 'AudioHardening' | grep -q "$PKG"; then echo "::error::Android silenced the salawat reminder"; FAIL=1; fi
+if { adb logcat -d; adb shell dumpsys audio; } | grep -E 'AudioHardening' | grep -v "would be" | grep -q "$PKG"; then echo "::error::Android silenced the salawat reminder"; FAIL=1; fi
 
 echo "== inside Ramadan (20 Feb 2027, before maghrib) =="
 adb shell am force-stop $PKG; adb shell cmd alarm set-time 1803135600000; sleep 2; fresh

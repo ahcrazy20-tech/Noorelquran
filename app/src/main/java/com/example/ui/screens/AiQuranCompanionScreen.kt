@@ -169,7 +169,7 @@ private fun AiSetupScreen(aiViewModel: QuranAiCompanionViewModel, palette: NoorP
         }
         NoorCard(highlighted = true) {
             Text("اطلب من غير مفتاح ولا إنترنت", style = MaterialTheme.typography.titleMedium, color = palette.accent)
-            Text("«سجّل إني صليت العصر جماعة»، «صحيني للقيام»، «فاضلي إيه النهارده»", style = MaterialTheme.typography.bodyMedium, color = palette.text, modifier = Modifier.padding(vertical = 6.dp))
+            Text("«سجّل إني صليت العصر جماعة»، «صحيني للقيام»، «كل يوم بعد الفجر شغّل سورة يس»، «فاضلي إيه النهارده»", style = MaterialTheme.typography.bodyMedium, color = palette.text, modifier = Modifier.padding(vertical = 6.dp))
             Button(onClick = onCommands, colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background), modifier = Modifier.fillMaxWidth().testTag("ai_commands")) { Text("جرّب دلوقتي") }
         }
         LocalAiCard(palette, showSpeech = false)

@@ -25,22 +25,24 @@ object RecitationLauncher {
         }
     }
 
-    suspend fun playSurah(context: Context, surah: Int, ayah: Int = 1) {
+    suspend fun playSurah(context: Context, surah: Int, ayah: Int = 1) = playSurahs(context, listOf(surah), null, ayah)
+
+    /** Plays [surahs] one after the other. [reciterId] is for this time only; null = the user's own. */
+    suspend fun playSurahs(context: Context, surahs: List<Int>, reciterId: String?, ayah: Int = 1) {
         val app = context.applicationContext
         val store = QuranTextStore.get(app)
         store.ensureLoaded()
-        val verses = store.surah(surah)
+        val verses = surahs.flatMap { store.surah(it) }
         if (verses.isEmpty()) return
         val s = NoorPreferences.get(app).current
-        val reciter = com.example.data.local.Reciters.byId(s.reciterId)?.takeIf { it.has(surah) } ?: QuranStaticCatalog.worldReciters.first()
-        val name = QuranStaticCatalog.allSurahs.firstOrNull { it.number == surah }?.nameArabic.orEmpty()
+        val reciter = com.example.data.local.Reciters.byId(reciterId ?: s.reciterId)?.takeIf { r -> surahs.all { r.has(it) } } ?: QuranStaticCatalog.worldReciters.first()
         val files = AudioDownloadManager(app)
         val items = verses.map { v ->
             AyahAudio(
                 surah = v.surah,
                 ayah = v.ayah,
                 globalNumber = v.globalNumber,
-                surahNameArabic = name,
+                surahNameArabic = QuranStaticCatalog.allSurahs[v.surah - 1].nameArabic,
                 reciterNameArabic = reciter.nameArabic,
                 url = if (reciter.hasAyahFiles) files.ayahUrl(reciter, v.globalNumber) else "",
                 localFile = files.ayahFile(reciter.id, v.surah, v.ayah),

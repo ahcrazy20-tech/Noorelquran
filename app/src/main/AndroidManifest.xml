@@ -144,6 +144,33 @@
                 android:resource="@xml/widget_ayah_info" />
         </receiver>
 
+        <!-- The sky of the user's city as the wallpaper and as the screen saver. -->
+        <service
+            android:name=".sky.SkyWallpaper"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/sky_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/sky_wallpaper" />
+        </service>
+
+        <service
+            android:name=".sky.SkyDream"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/sky_label"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".notifications.SalawatReceiver"
             android:exported="false" />

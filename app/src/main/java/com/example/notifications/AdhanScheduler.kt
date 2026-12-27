@@ -26,7 +26,9 @@ data class PlannedAlert(
     /** Auto-dismiss after this many minutes (overrides the channel default), or null. */
     val timeoutMinutes: Int? = null,
     /** A tap opens this surah (0 = the alert's usual page). */
-    val openSurah: Int = 0
+    val openSurah: Int = 0,
+    /** The routine that this alarm starts. */
+    val routine: String? = null
 )
 
 /**
@@ -52,13 +54,15 @@ object AdhanScheduler {
     private const val KIND_RESCHEDULE = "reschedule"
     const val KIND_PRE = "pre"
     const val KIND_BRIEFING = "briefing"
+    const val KIND_ROUTINE = "routine"
+    private const val EXTRA_ROUTINE = "routine_id"
     private const val EXTRA_FAJR = "is_fajr"
 
     private const val SNOOZE_CODE = 230
 
     private val allRequestCodes: List<Int> =
         (0..19).toList() + (100..119).toList() + (200..209).toList() + (300..339).toList() + (210..219).toList() +
-            (240..243).toList() + (500..559).toList() + listOf(999)
+            (240..243).toList() + (500..619).toList() + listOf(999)
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -73,6 +77,7 @@ object AdhanScheduler {
         val alerts = AlertSettingsStore.get(app).current
         val out = ArrayList<PlannedAlert>()
         out += surahAppointments(app, now)
+        out += routines(app, settings, now)
         val place = settings.place ?: return out.sortedBy { it.at }
         val tz = TimeZone.getTimeZone(place.timeZoneId)
         val qiyam = com.example.daily.DailySettingsStore.get(app).current.qiyamAlarm
@@ -212,6 +217,23 @@ object AdhanScheduler {
         return out
     }
 
+    /** The user's routines of today and the next two days. */
+    private fun routines(app: Context, settings: com.example.data.prefs.NoorSettings, now: Long): List<PlannedAlert> {
+        val place = settings.place
+        val out = ArrayList<PlannedAlert>()
+        com.example.routines.RoutineStore.get(app).all.value.take(com.example.routines.Routine.MAX).forEachIndexed { index, r ->
+            if (!r.enabled || r.prayer != null && place == null) return@forEachIndexed
+            val tz = if (r.prayer != null) TimeZone.getTimeZone(place!!.timeZoneId) else TimeZone.getDefault()
+            for (dayOffset in 0..2) {
+                val day = Calendar.getInstance(tz).apply { timeInMillis = now; add(Calendar.DAY_OF_YEAR, dayOffset) }
+                val times = place?.let { PrayerTimesCalculator.calculateFor(it.latitude, it.longitude, day.timeInMillis, tz, settings.effectiveMethod, settings.asrSchool) }
+                val at = r.at(day, times) ?: continue
+                if (at > now) out += PlannedAlert(560 + index * 3 + dayOffset, at, KIND_ROUTINE, NoorAlert.SURAH, "روتينك 🎧", r.whatText, openSurah = r.surahs.first(), routine = r.id)
+            }
+        }
+        return out
+    }
+
     fun scheduleAll(context: Context) {
         val app = context.applicationContext
         val am = app.getSystemService(AlarmManager::class.java) ?: return
@@ -247,6 +269,7 @@ object AdhanScheduler {
             putExtra(EXTRA_ALERT, p.alert.name)
             putExtra(EXTRA_TIMEOUT, p.timeoutMinutes ?: 0)
             putExtra(EXTRA_SURAH, p.openSurah)
+            putExtra(EXTRA_ROUTINE, p.routine)
         }
 
     private fun schedule(context: Context, am: AlarmManager, p: PlannedAlert) {
@@ -314,6 +337,13 @@ object AdhanScheduler {
             KIND_PRAYER -> {
                 val started = AdhanPlayerService.start(context, title, body, intent.getBooleanExtra(EXTRA_FAJR, false))
                 if (!started) NoorNotifications.post(context, id, NoorAlert.PRAYER, title, body)
+            }
+            KIND_ROUTINE -> {
+                val surah = intent.getIntExtra(EXTRA_SURAH, 1)
+                val started = com.example.playback.RecitationStartService.startRoutine(context, intent.getStringExtra(EXTRA_ROUTINE).orEmpty())
+                if (!started) NoorNotifications.post(context, id, NoorAlert.SURAH, title, "اضغط وافتح $body.") {
+                    setContentIntent(com.example.widget.NoorWidgets.openSurahIntent(context, 70_000 + surah, surah))
+                }
             }
             KIND_BRIEFING, KIND_ADHKAR, KIND_PRE -> {
                 val alert = NoorAlert.byName(intent.getStringExtra(EXTRA_ALERT))

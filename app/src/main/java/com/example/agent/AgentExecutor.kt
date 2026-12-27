@@ -46,6 +46,14 @@ object AgentExecutor {
             }
             is AgentAction.StartKhatmah -> KhatmahStore.get(context).create("ختمة في ${ArabicText.toArabicDigits(action.days.toString())} يوم", KhatmahKind.READING, action.days, now = now)
             is AgentAction.StartHifz -> HifzPlanStore.get(context).updateSettings { it.copy(active = true, halvesPerDay = action.halfPages, order = action.order) }
+            is AgentAction.SetRoutine -> {
+                val store = com.example.routines.RoutineStore.get(context)
+                val r = action.routine
+                // Asking for the same moment again changes that routine instead of playing two at once.
+                val old = store.all.value.firstOrNull { it.prayer == r.prayer && it.weekDays == r.weekDays && (if (r.prayer != null) it.offset == r.offset else it.hour == r.hour && it.minute == r.minute) }
+                store.put(r.copy(id = old?.id ?: "r$now"))
+                AdhanScheduler.scheduleAll(context)
+            }
             is AgentAction.SetPrayerReminder -> { AlertSettingsStore.get(context).update { it.copy(preReminderMinutes = action.minutes) }; AdhanScheduler.scheduleAll(context) }
             is AgentAction.Play -> host?.agentPlay(action.surah, action.ayah, action.reciterId)
             is AgentAction.SleepTimer -> host?.agentSleep(action.minutes)

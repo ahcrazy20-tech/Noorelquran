@@ -54,6 +54,11 @@ sealed interface AgentAction {
         override val summary get() = "🎯 خطة حفظ: ${pages(halfPages)} في اليوم، ${order.arabicName}"
     }
 
+    /** A new routine; its id is given when the user agrees. */
+    data class SetRoutine(val routine: com.example.routines.Routine) : AgentAction {
+        override val summary get() = "🎧 روتين: ${routine.whatText}، ${routine.whenText}"
+    }
+
     data class SetPrayerReminder(val minutes: Int) : AgentAction {
         override val summary get() = if (minutes == 0) "🔔 إلغاء التنبيه قبل الصلاة" else "🔔 تنبيه قبل كل صلاة بـ${ar(minutes)} دقيقة"
     }
@@ -103,10 +108,11 @@ object AgentTools {
         "qiyam" to "قيام الليل", "appointments" to "مواعيد السور", "khatmat" to "ختماتي", "hifzplan" to "خطة الحفظ", "review" to "المراجعة الذكية",
         "mutashabihat" to "المتشابهات", "reciters" to "القراء والتحميل", "audio" to "الإذاعات", "cinema" to "الوضع السينمائي", "studio" to "استوديو الفيديو",
         "arqibla" to "القبلة بالكاميرا", "zakat" to "حاسبة الزكاة", "stats" to "إنجازاتي", "backup" to "النسخ الاحتياطي", "settings" to "الإعدادات", "shazam" to "ما هذه الآية؟",
-        "hisn" to "حصن المسلم والأذكار", "umrah" to "رفيق العمرة", "kids" to "ركن الأطفال", "search" to "البحث", "home" to "ترتيب صفحة اليوم"
+        "hisn" to "حصن المسلم والأذكار", "umrah" to "رفيق العمرة", "kids" to "ركن الأطفال", "search" to "البحث", "home" to "ترتيب صفحة اليوم",
+        "sky" to "سماء الصلاة", "routines" to "روتيني", "stories" to "قصص القرآن", "hajj" to "رفيق الحج"
     )
 
-    const val RULES = "\n- إذا طلب المستخدم صراحةً تنفيذ شيء في التطبيق (تسجيل صلاة أو صيام، منبه، تذكير بسورة، ختمة، خطة حفظ، تشغيل تلاوة، فتح صفحة، فيديو) فاستدعِ الدالة المناسبة بدل الشرح، ويمكن استدعاء أكثر من دالة. التطبيق سيعرض الطلب على المستخدم ليوافق، فلا تقل إنه نُفِّذ." +
+    const val RULES = "\n- إذا طلب المستخدم صراحةً تنفيذ شيء في التطبيق (تسجيل صلاة أو صيام، منبه، روتين يشغّل سورة في موعد ثابت، تذكير بسورة، ختمة، خطة حفظ، تشغيل تلاوة، فتح صفحة، فيديو) فاستدعِ الدالة المناسبة بدل الشرح، ويمكن استدعاء أكثر من دالة. التطبيق سيعرض الطلب على المستخدم ليوافق، فلا تقل إنه نُفِّذ." +
         "\n- لا تستدعِ أي دالة إذا كان يسأل سؤالاً فقط، ولا تخمّن قيمة ناقصة مهمة بل اسأل عنها."
 
     private fun fn(name: String, description: String, required: List<String>, vararg props: Pair<String, JSONObject>) = JSONObject()
@@ -137,6 +143,14 @@ object AgentTools {
             fn("set_prayer_reminder", "Alert some minutes before every prayer", listOf("minutes"), "minutes" to int("0 to turn off")),
             fn("play_surah", "Play a recitation", listOf("surah"), "surah" to int("Surah number"), "ayah" to int("First ayah"),
                 "reciter" to JSONObject().put("type", "string").put("description", "Reciter's full name in Arabic")),
+            fn("set_routine", "Make the phone recite surahs by itself at a fixed moment, every day or on some days", listOf("surahs"),
+                "surahs" to JSONObject().put("type", "array").put("description", "Surah numbers 1-114, in order").put("items", int("Surah number")),
+                "prayer" to choice("The prayer it hangs on; leave out when a clock time is given", Prayer.entries.map { it.name }),
+                "offset_minutes" to int("Minutes after that prayer, negative for before it, -120 to 240"),
+                "hour" to int("0-23, when there is no prayer"), "minute" to int("0-59"),
+                "week_days" to JSONObject().put("type", "array").put("description", "Days; empty for every day").put("items", choice("Day", DAYS.keys.toList())),
+                "reciter" to JSONObject().put("type", "string").put("description", "Reciter's full name in Arabic"),
+                "stop_after_minutes" to int("Stop after these minutes; 0 = play to the end")),
             fn("sleep_timer", "Stop the recitation after some minutes", listOf("minutes"), "minutes" to int("Minutes")),
             fn("make_video", "Open the video studio on some ayat", listOf("surah", "from"), "surah" to int("Surah number"), "from" to int("First ayah"), "to" to int("Last ayah")),
             fn("open_page", "Open a page of the app", listOf("page"), "page" to choice(PAGES.entries.joinToString { "${it.key}=${it.value}" }, PAGES.keys.toList()))
@@ -174,6 +188,21 @@ object AgentTools {
             "start_hifz_plan" -> a.optInt("half_pages_per_day").takeIf { it in 1..10 }?.let { AgentAction.StartHifz(it, if (a.optBoolean("from_start")) HifzOrder.FROM_BAQARAH else HifzOrder.FROM_AMMA) }
             "set_prayer_reminder" -> a.optInt("minutes", -1).takeIf { it in 0..60 }?.let { AgentAction.SetPrayerReminder(it) }
             "play_surah" -> surah()?.let { s -> AgentAction.Play(s, ayah("ayah", s, 1) ?: 1, a.optString("reciter").takeIf { it.isNotBlank() }?.let(::reciterNamed)) }
+            "set_routine" -> {
+                val surahs = a.optJSONArray("surahs")?.let { s -> (0 until s.length()).map { s.optInt(it) } }.orEmpty()
+                if (surahs.isEmpty() || surahs.size > 10 || surahs.any { it !in 1..114 }) return null
+                val prayer = Prayer.entries.firstOrNull { it.name == a.optString("prayer") }
+                val h = a.optInt("hour", -1)
+                if (prayer == null && h !in 0..23) return null
+                val offset = a.optInt("offset_minutes", 20).takeIf { it in com.example.routines.Routine.OFFSETS } ?: return null
+                val d = a.optJSONArray("week_days")?.let { w -> (0 until w.length()).mapNotNull { DAYS[w.optString(it)] }.toSet() }.orEmpty()
+                AgentAction.SetRoutine(
+                    com.example.routines.Routine(
+                        "", surahs, prayer, offset, h.coerceIn(0, 23), a.optInt("minute").coerceIn(0, 59), if (d.size == 7) emptySet() else d,
+                        a.optString("reciter").takeIf { it.isNotBlank() }?.let(::reciterNamed), a.optInt("stop_after_minutes").coerceIn(0, 180)
+                    )
+                )
+            }
             "sleep_timer" -> a.optInt("minutes").takeIf { it in 1..180 }?.let { AgentAction.SleepTimer(it) }
             "make_video" -> {
                 val s = surah() ?: return null

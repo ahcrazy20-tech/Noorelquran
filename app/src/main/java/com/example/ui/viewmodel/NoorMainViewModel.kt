@@ -508,6 +508,18 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** The story that the search asked the stories page to open. */
+    var storyToOpen: String? = null
+
+    /** Plays ayat from different places one after the other: a story of the Quran, or one of its scenes. */
+    fun playParts(parts: List<com.example.stories.StoryPart>) {
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val verses = parts.flatMap { p -> store.surah(p.surah).filter { it.ayah in p.from..p.to } }
+            if (verses.isNotEmpty()) player.play(audioFor(verses), 0, 1, prefs.current.playbackSpeed, false)
+        }
+    }
+
     /** Ayat for the search that covers the whole app; the mushaf keeps its own search. */
     suspend fun findAyat(query: String): List<QuranVerse> {
         store.ensureLoaded()
