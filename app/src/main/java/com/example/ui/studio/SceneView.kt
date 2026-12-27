@@ -43,7 +43,7 @@ internal fun SceneView(
         val renderer by produceState<SceneRenderer?>(null, scene, photo, w, h) {
             value = if (scene == null) null else withContext(Dispatchers.Default) { SceneRenderer(scene, w, h, photo) }
         }
-        val painter = remember(w, h, highlight) { AyahPainter(context, w, h, highlight) }
+        val painter = remember(w, h, highlight, scene == null) { AyahPainter(context, w, h, highlight, shade = scene == null) }
         val told by rememberUpdatedState(onFrame)
         val place by rememberUpdatedState(clock)
         var elapsed by remember { mutableLongStateOf(0L) }

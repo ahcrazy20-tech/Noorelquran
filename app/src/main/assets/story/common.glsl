@@ -66,7 +66,15 @@ vec3 stars(vec3 d) {
     float band = exp(-m * m * 14.0) * (.30 + fbm3(d * 5.0) * fbm3(d * 13.0 + 3.0) * 3.2);
     return c + band * vec3(.045, .052, .085);
 }
-float cloudAt(vec2 u) { u += vec2(uTime * .012, uSeed * 3.7); return fbm(u * 1.25 + .55 * noise(u * 2.6)) * .82 + .18 * noise(u * 11.0 + uTime * .03); }
+float cloudAt(vec2 u) { u += vec2(uTime * .012, uSeed * 3.7); vec2 w = TURN * u * 1.7; w = vec2(noise(w), noise(w + 9.3)) + .5 * vec2(noise(w * 2.3 + 4.0), noise(w * 2.3 + 17.0)); return fbm(TURN * u * 1.15 + .62 * w) * .86 + .14 * noise(u * 9.0 + 2.0 * w); }
+vec3 moonIn(vec3 d) {
+    float m = acos(clamp(dot(d, uMoon), -1.0, 1.0));
+    vec3 e = (d - uMoon * dot(d, uMoon)) / .036;
+    vec3 side = normalize(cross(vec3(0, 1, 0), uMoon)); vec2 q = vec2(dot(e, side), e.y);
+    // A crescent: what is left of the disc past another one.
+    float face = smoothstep(1.0, .93, length(q)) * smoothstep(.80, .92, length(q - vec2(-.46, .20)));
+    return (face * vec3(1.6, 1.52, 1.28) * (.72 + .28 * noise(e.xy * 3.0 + e.z)) + exp(-m * 9.0) * vec3(.07, .085, .12) + exp(-m * 45.0) * vec3(.14, .14, .13));
+}
 vec3 sky(vec3 d) {
     vec3 c = skyBase(d);
     float up = max(d.y, 0.0), n = night() * (1.0 - uAir.y);
@@ -85,14 +93,7 @@ vec3 sky(vec3 d) {
     float s = max(dot(d, uSun), 0.0), clear = 1.0 - uAir.y;
     vec3 warm = mix(vec3(1.0, .48, .17), vec3(1.0, .93, .80), smoothstep(.02, .4, uSun.y)) * smoothstep(-.10, .0, uSun.y);
     c += warm * clear * (pow(s, 3500.0) * 26.0 + pow(s, 90.0) * .55 + pow(s, 9.0) * .20);
-    if (night() > .01) {
-        float m = acos(clamp(dot(d, uMoon), -1.0, 1.0));
-        vec3 e = (d - uMoon * dot(d, uMoon)) / .036;
-        vec3 side = normalize(cross(vec3(0, 1, 0), uMoon)); vec2 q = vec2(dot(e, side), e.y);
-        // A crescent: what is left of the disc past another one.
-        float face = smoothstep(1.0, .93, length(q)) * smoothstep(.80, .92, length(q - vec2(-.46, .20)));
-        c += night() * clear * (face * vec3(1.6, 1.52, 1.28) * (.72 + .28 * noise(e.xy * 3.0 + e.z)) + exp(-m * 9.0) * vec3(.07, .085, .12) + exp(-m * 45.0) * vec3(.14, .14, .13));
-    }
+    if (night() > .01) c += night() * clear * moonIn(d);
     return mix(c, lit, veil * .94);
 }
 // What the air does over distance: haze takes the colour of the sky behind it, and glows towards the sun.
@@ -135,13 +136,12 @@ vec3 arkWood(vec3 p, out float lamp) {
 
 vec2 aim() { return (gl_FragCoord.xy * 2.0 - uScreen) / min(uScreen.x, uScreen.y) * uZoom; }
 vec3 lens(vec3 c, vec2 s) {
-    c = max(c * 1.08 - .006, 0.0);
+    vec2 e = (gl_FragCoord.xy * 2.0 - uScreen) / uScreen;
+    // A little rest for the eyes behind the words, given before the film is exposed, so that lights stay lights.
+    c = max(c * 1.22 * (1.0 - .40 * smoothstep(.70, .10, abs(e.y - .06))) - .010, 0.0);
     c = (c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14);
     c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
-    c = mix(c, c * c * (3.0 - 2.0 * c), .42); c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.10);
-    vec2 e = (gl_FragCoord.xy * 2.0 - uScreen) / uScreen;
+    c = mix(c, c * c * (3.0 - 2.0 * c), .60); c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.14);
     c *= 1.0 - .34 * smoothstep(.35, 1.5, length(e));
-    // A little rest for the eyes behind the words.
-    c *= 1.0 - .20 * smoothstep(.75, .15, abs(e.y - .06)) * smoothstep(.25, .75, dot(c, vec3(.33)));
     return c * uFade + (hash(gl_FragCoord.xy + fract(uTime) * 91.0) - .5) * .014;
 }

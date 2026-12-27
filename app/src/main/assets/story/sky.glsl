@@ -2,6 +2,8 @@
 void main() {
     vec2 s = aim(); vec3 d = uLook * normalize(vec3(s, 1.0));
     vec3 c = sky(d), L = lightDir(), lc = lightColor();
+    // In the dream the moon is there with the sun.
+    c += uP.x * (1.0 - night()) * moonIn(d);
     if (uP.x > .001) for (int i = 0; i < 11; i++) {
         // Eleven, in an arc over the sun and the moon.
         float a = (float(i) - 5.0) / 5.0;

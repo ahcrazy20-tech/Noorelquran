@@ -118,7 +118,10 @@ class StoryRenderer(context: Context) : GLSurfaceView.Renderer {
     private var spent = 0L
     private var size = FULL
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) { painter.begin(); broken = false; told = false; frames = 0 }
+    /** Empty frames still to be shown: the app's main thread waits for the first one, and building a world takes a while. */
+    private var blank = 0
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) { painter.begin(); blank = 3; broken = false; told = false; frames = 0 }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) { width = w; height = h; frames = 0 }
 
@@ -126,6 +129,7 @@ class StoryRenderer(context: Context) : GLSurfaceView.Renderer {
         val now = SystemClock.uptimeMillis()
         val dt = (now - last).coerceIn(0L, 200L) / 1000f
         last = now
+        if (blank > 0) { blank--; GLES30.glClearColor(0f, 0f, 0f, 1f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT); return }
         look?.let(reel::aim)
         if (reel.step(dt)) { frames = 0; Log.i(StoryPainter.TAG, "On screen: ${reel.look?.world}") }
         if (broken || reel.look == null) { GLES30.glClearColor(0f, 0f, 0f, 1f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT); return }

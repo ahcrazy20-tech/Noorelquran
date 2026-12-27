@@ -183,7 +183,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val file = File(dir, "noor_${s.surah}_${s.from}-${s.to}_${System.currentTimeMillis() / 1000}.mp4")
         val film = if (s.scene != Scene.STORY) null else StoryShot(app, { ms -> timeline.wordAt(timeline.startMs + ms).let { (a, w) -> StoryFilm.at(s.surah, a, w) } }, timeline.lengthMs)
         val scene = if (film != null) null else SceneRenderer(s.scene, s.format.width, s.format.height, s.photo)
-        val text = AyahPainter(app, s.format.width, s.format.height, s.highlight && r.timesWords)
+        val text = AyahPainter(app, s.format.width, s.format.height, s.highlight && r.timesWords, shade = film != null)
         val caption = caption(s)
         VideoExporter.export(
             file, s.format.width, s.format.height, timeline.lengthMs, audio, film,
