@@ -1037,8 +1037,13 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         val ids = QuranStaticCatalog.adhkarCatalog.map { it.id } +
             QuranStaticCatalog.dailyDhikrChecklist.map { it.first } +
             listOf("sebha", com.example.notifications.SalawatReminder.COUNTER_KEY)
-        _todayCounters.value = ids.associateWith { prefs.dailyCounter(key, it) }
+        _todayCounters.value = ids.associateWith { prefs.dailyCounter(key, it) } + prefs.dailyCounters(key, com.example.library.Hisn.PREFIX)
     }
+
+    /** The open chapter of «حصن المسلم», or null for the list of chapters. */
+    private val _hisnChapter = MutableStateFlow<String?>(null)
+    val hisnChapter: StateFlow<String?> = _hisnChapter.asStateFlow()
+    fun openHisn(id: String?) { _hisnChapter.value = id }
 
     fun setCounter(id: String, value: Int) {
         prefs.setDailyCounter(dayKey(), id, value)

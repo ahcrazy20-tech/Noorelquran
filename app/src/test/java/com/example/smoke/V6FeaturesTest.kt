@@ -19,6 +19,7 @@ import com.example.domain.VoiceCommandParser
 import com.example.kids.Kids
 import com.example.kids.KidsMode
 import com.example.kids.KidsStore
+import com.example.library.Hisn
 import com.example.ramadan.FastKind
 import com.example.ramadan.FastState
 import com.example.ui.daily.GlobalSearch
@@ -78,6 +79,32 @@ class V6FeaturesTest {
         assertEquals(3000L, t.verses[1].fromMs)
         assertEquals("https://x/108.mp3", t.audioUrl)
         assertNull(RecitationTimings.fromMp3quran(timing(Triple(1, 0, 3000), Triple(3, 6000, 9000)), 108, "https://x/108.mp3"))
+    }
+
+    // ---------------------------------------------------------------- hisn al-muslim
+
+    @Test
+    fun hisnIsWholeAndItsAyatAreTheMushafText() = kotlinx.coroutines.runBlocking {
+        val all = Hisn.load(context)
+        assertEquals(133, all.size)
+        assertEquals(302, all.sumOf { it.items.size })
+        val keys = all.flatMap { c -> c.items.map { it.key } }
+        assertEquals(keys.size, keys.toSet().size)
+        assertTrue(all.all { c -> c.title.isNotBlank() && c.items.isNotEmpty() && c.items.all { it.text.isNotBlank() && it.count >= 1 && it.source.isNotBlank() } })
+        listOf(Hisn.MORNING to "الصباح", Hisn.EVENING to "المساء", Hisn.SLEEP to "النوم", Hisn.AFTER_PRAYER to "السلام من الصلاه").forEach { (id, word) ->
+            assertTrue(id, word in com.example.domain.ArabicText.normalize(all.first { it.id == id }.title))
+        }
+        // Every word between the ornate brackets is a word of the bundled mushaf.
+        val store = com.example.data.quran.QuranTextStore.get(context)
+        store.ensureLoaded()
+        fun clean(s: String) = java.text.Normalizer.normalize(s.replace("۞", "").replace(Regex("۝[٠-٩]+"), "").replace(Regex("\\s+"), " ").trim(), java.text.Normalizer.Form.NFC)
+        val mushaf = clean((1..store.totalVerses).joinToString(" ") { store.verseByGlobal(it)!!.text })
+        val quotes = all.flatMap { it.items }.flatMap { Regex("﴿([^﴾]*)﴾").findAll(it.text).map { m -> clean(m.groupValues[1]) } }
+        assertTrue(quotes.size > 20)
+        quotes.forEach { assertTrue(it, it in mushaf) }
+        assertTrue(Hisn.search(all, "السفر").first().title.isNotBlank())
+        assertEquals(Hisn.MORNING, Hisn.forNow(6))
+        assertEquals(Hisn.EVENING, Hisn.forNow(17))
     }
 
     // ---------------------------------------------------------------- umrah

@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +36,8 @@ import com.example.data.local.QuranStaticCatalog
 import com.example.data.local.Reciters
 import com.example.data.model.SurahMeta
 import com.example.domain.ArabicText
+import com.example.library.Hisn
+import com.example.library.HisnChapter
 import com.example.ui.deep.Label
 import com.example.ui.deep.Panel
 import com.example.ui.deep.Title
@@ -43,7 +46,9 @@ import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.LocalNoorPalette
 import com.example.ui.theme.NoorPalette
 import com.example.ui.viewmodel.NoorMainViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** The parts of the search that need no Quran text, so they can be tested. */
 object GlobalSearch {
@@ -112,9 +117,13 @@ private fun Results(viewModel: NoorMainViewModel, query: String, palette: NoorPa
     val surahs = remember(query) { GlobalSearch.surahs(query) }
     val features = remember(query) { Hub.search(query).take(6) }
     val reciters = remember(query) { if (query.trim().length < 3) emptyList() else Reciters.search(query) }
-    val adhkar = remember(query) {
-        val q = ArabicText.normalize(query)
-        if (q.length < 3) emptyList() else QuranStaticCatalog.adhkarCatalog.filter { q in ArabicText.normalize(it.arabicText + " " + it.category) }
+    val context = LocalContext.current
+    val adhkar by produceState(emptyList<HisnChapter>(), query) {
+        value = emptyList()
+        if (query.trim().length < 3) return@produceState
+        delay(250)
+        val all = Hisn.load(context)
+        value = withContext(Dispatchers.Default) { Hisn.search(all, query) }
     }
     // Null while the Quran is being searched.
     val ayat by produceState<List<com.example.data.quran.QuranVerse>?>(null, query) { value = null; delay(250); value = viewModel.findAyat(query) }
@@ -133,8 +142,8 @@ private fun Results(viewModel: NoorMainViewModel, query: String, palette: NoorPa
     if (reciters.isNotEmpty()) Group("القراء", reciters.size, palette) {
         reciters.take(5).forEach { r -> Hit("🎧 ${r.nameArabic}", "${r.style} — دوس عشان يبقى قارئك", palette, "search_${r.id}") { viewModel.selectReciter(r) } }
     }
-    if (adhkar.isNotEmpty()) Group("الأذكار", adhkar.size, palette) {
-        adhkar.take(4).forEach { z -> Hit(z.category, z.arabicText, palette) { onOpen("PRAYER_ADHKAR") } }
+    if (adhkar.isNotEmpty()) Group("حصن المسلم", adhkar.size, palette) {
+        adhkar.take(5).forEach { c -> Hit(c.title, "${ar(c.items.size)} ذكر", palette) { viewModel.openHisn(c.id); onOpen("hisn") } }
     }
     val found = ayat
     when {

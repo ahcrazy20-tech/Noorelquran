@@ -82,7 +82,7 @@ enum class NoorAlert(
     ADHKAR(
         "noor_v2_adhkar", "أذكار الصباح والمساء", "تذكير بأذكار الصباح بعد الفجر والمساء بعد العصر",
         NoorGroup.REMINDERS, NotificationManager.IMPORTANCE_HIGH, true, longArrayOf(0, 150, 100, 150),
-        NotificationCompat.CATEGORY_REMINDER, 0xFF2CA58D.toInt(), "📿", "prayer", 180, snoozable = true
+        NotificationCompat.CATEGORY_REMINDER, 0xFF2CA58D.toInt(), "📿", "adhkar", 180, snoozable = true
     ),
     WIRD(
         "noor_v2_wird", "الورد القرآني", "تذكير بوردك اليومي وختمتك",
@@ -308,7 +308,8 @@ object NoorNotifications {
         if (alert.openTab != null) {
             val label = when (alert.openTab) {
                 "mushaf" -> "افتح المصحف"
-                "prayer" -> if (alert == NoorAlert.ADHKAR) "افتح الأذكار" else "مواقيت الصلاة"
+                "prayer" -> "مواقيت الصلاة"
+                "adhkar" -> "افتح الأذكار"
                 "briefing" -> "استمع الآن"
                 "settings" -> "افتح التحديث"
                 "qiyam" -> "ابدأ القيام"

@@ -104,7 +104,7 @@ import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit = {}) {
+fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit = {}, onOpenHisn: (String?) -> Unit = {}) {
     val palette = LocalNoorPalette.current
     val context = LocalContext.current
     val day by viewModel.prayerDay.collectAsState()
@@ -112,7 +112,6 @@ fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit
     val updatingLocation by viewModel.isUpdatingLocation.collectAsState()
     val counters by viewModel.todayCounters.collectAsState()
     var showCityPicker by remember { mutableStateOf(false) }
-    var adhkarCategory by remember { mutableStateOf(QuranStaticCatalog.adhkarCatalog.first().category) }
 
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) viewModel.updateDeviceLocationFromGps()
@@ -214,32 +213,9 @@ fun PrayerAndAdhkarScreen(viewModel: NoorMainViewModel, onOpenMushaf: () -> Unit
         item { SebhaCard(count = counters["sebha"] ?: 0, palette = palette, onCount = { viewModel.setCounter("sebha", it) }) }
 
         // ---------- Adhkar ----------
-        item { SectionHeader(title = "الأذكار", subtitle = "اضغط على الذكر للعدّ، ويُحفظ تقدمك لليوم", icon = Icons.Default.TouchApp) }
-        item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                QuranStaticCatalog.adhkarCatalog.map { it.category }.distinct().forEach { cat ->
-                    FilterChip(
-                        selected = adhkarCategory == cat,
-                        onClick = { adhkarCategory = cat },
-                        label = { Text(cat) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent.copy(alpha = 0.2f), selectedLabelColor = palette.accent, labelColor = palette.textSecondary)
-                    )
-                }
-            }
-        }
-        items(QuranStaticCatalog.adhkarCatalog.filter { it.category == adhkarCategory }, key = { it.id }) { zekr ->
-            ZekrCard(
-                zekr = zekr,
-                count = counters[zekr.id] ?: 0,
-                palette = palette,
-                onCount = { newCount ->
-                    viewModel.setCounter(zekr.id, newCount)
-                    if (newCount == zekr.targetCount) {
-                        viewModel.recordAdhkarCompleted(zekr.category, zekr.arabicText.take(40), newCount, zekr.targetCount)
-                    }
-                }
-            )
-        }
+        item { SectionHeader(title = "حصن المسلم", subtitle = "أذكارك اليومية بالعدّاد، وتقدّمك محفوظ لليوم", icon = Icons.Default.TouchApp) }
+        item { com.example.ui.library.HisnDaily(viewModel, palette, onOpenHisn) }
+        item { com.example.ui.deep.BigAction("كل أبواب حصن المسلم", palette, Modifier.fillMaxWidth().testTag("hisn_all"), filled = false) { onOpenHisn(null) } }
 
         // ---------- Daily checklist ----------
         item { SectionHeader(title = "وردي اليومي", subtitle = "يتجدد كل يوم تلقائياً", icon = Icons.Default.CheckCircle) }
@@ -511,45 +487,6 @@ private fun SebhaCard(count: Int, palette: NoorPalette, onCount: (Int) -> Unit) 
                     Text(arabicNumber(count % target), fontSize = 44.sp, fontWeight = FontWeight.Bold, color = palette.text)
                     Text("الدورات: ${arabicNumber(rounds)} • المجموع ${arabicNumber(count)}", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ZekrCard(zekr: ZekrItem, count: Int, palette: NoorPalette, onCount: (Int) -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    val done = count >= zekr.targetCount
-    val progress by animateFloatAsState((count.toFloat() / zekr.targetCount).coerceAtMost(1f), label = "zekr")
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (done) palette.highlight.copy(alpha = 0.10f) else palette.card)
-            .border(1.dp, if (done) palette.highlight.copy(alpha = 0.5f) else palette.accent.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
-            .clickable(enabled = !done) {
-                onCount(count + 1)
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            }
-            .padding(14.dp)
-    ) {
-        Text(zekr.arabicText, fontFamily = AmiriFontFamily, fontSize = 19.sp, lineHeight = 34.sp, color = palette.text)
-        if (zekr.virtue.isNotBlank()) {
-            Text(zekr.virtue, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { progress },
-                color = if (done) palette.highlight else palette.accent,
-                trackColor = palette.accent.copy(alpha = 0.12f),
-                strokeCap = StrokeCap.Round,
-                modifier = Modifier.weight(1f).height(6.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Pill("${arabicNumber(count.coerceAtMost(zekr.targetCount))} / ${arabicNumber(zekr.targetCount)}", emphasized = done)
-            if (count > 0) {
-                TextButton(onClick = { onCount(0) }) { Text("إعادة", color = palette.textSecondary, style = MaterialTheme.typography.labelSmall) }
             }
         }
     }

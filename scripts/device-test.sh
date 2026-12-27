@@ -58,9 +58,9 @@ PY
   sleep 2
 }
 
-for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer ramadan zakat arqibla umrah kids home search studio}; do
+for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer hisn ramadan zakat arqibla umrah kids home search studio}; do
   open "$s" 4; shot "$s"; alive "$s"
-  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|studio) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
+  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|prayer|studio) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
 
 echo "== qiyam prayer page =="
@@ -77,6 +77,11 @@ open ramadan 3; tap "الإمساكية"; shot v1_imsakiyah; tap "الصيام �
 echo "== one search for everything =="
 open search 3; tap "البقرة ٢٥٥"; shot s1_search_ayah; open today 2; open search 3; tap "المنشاوي"; shot s2_search_reciter
 open today 2; open search 3; tap "الصبر"; sleep 2; shot s3_search_word; alive search
+
+echo "== hisn al-muslim =="
+open hisn 4; shot h1_hisn; open adhkar 4; shot h2_reader; adb shell input tap 540 700; sleep 2; adb shell input tap 540 900; sleep 2; shot h3_counted
+adb shell cat /data/data/$PKG/shared_prefs/noor_settings.xml | grep -q 'hisn.h' && echo "adhkar are counted" || { echo "::error::the adhkar counter was not saved"; FAIL=1; }
+alive hisn
 
 echo "== umrah counter =="
 open umrah 3; tap "ابدأ العمرة"; shot u1_ihram
