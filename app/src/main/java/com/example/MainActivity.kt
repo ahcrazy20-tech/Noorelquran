@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -257,6 +258,8 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     var trail by rememberSaveable { mutableStateOf("") }
 
     fun go(target: String) {
+        // The features page brings forward what is really used.
+        if (com.example.ui.daily.Hub.items.any { it.key == target }) com.example.daily.HubMemory.get(context).update { it.opened(target) }
         // Some hub entries are actions, not pages.
         if (target == "briefing") { viewModel.playMorningBriefing(); return }
         if (target == "cinema") { showCinema = true; return }
@@ -328,7 +331,11 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     val nowPlaying by viewModel.nowPlaying.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val awaitingRepeat by viewModel.awaitingShadowRepeat.collectAsState()
-    val playClock by viewModel.playClock.collectAsState()
+    // Read only where it is drawn: reading it here would build the whole app again on every tick.
+    val playClock = viewModel.playClock.collectAsState()
+    // The clock moves ten times a second; the thin bar only needs a new picture when it is seen to grow.
+    val playedPart = remember(playClock) { derivedStateOf { playClock.value?.takeIf { it.durationMs > 0 }?.let { (it.positionMs * 300 / it.durationMs) / 300f } } }
+    val played: () -> Float? = remember(playedPart) { { playedPart.value } }
     var showFullPlayer by rememberSaveable { mutableStateOf(false) }
     val reciter by viewModel.selectedReciter.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -492,7 +499,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                         onPlayPause = library::togglePause,
                         onNextAfterRepeat = {},
                         onStop = library::stop,
-                        progress = if (streaming.live) null else playClock?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs },
+                        progress = if (streaming.live) null else played,
                         onOpen = { overlay = "audio" }
                     )
                 } else MiniPlayerBar(
@@ -504,7 +511,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     onPlayPause = viewModel::togglePause,
                     onNextAfterRepeat = viewModel::completeShadowRepeatAndAdvance,
                     onStop = viewModel::stopAudioPlayback,
-                    progress = playClock?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs },
+                    progress = played,
                     onPrevAyah = { viewModel.skipAyah(-1) },
                     onNextAyah = { viewModel.skipAyah(1) },
                     onOpen = { showFullPlayer = true }
@@ -615,7 +622,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             )
         }
         com.example.ui.deep.AmbientSky(
-            enabled = deepSettings.timeOfDayColors && overlay != "galaxy" && !(deepSettings.accessibleMode && overlay == null && destination == NoorDestination.MUSHAF),
+            enabled = deepSettings.timeOfDayColors && !showMosque && !showHaram && !showCinema && !showLive && overlay != "galaxy" && !(deepSettings.accessibleMode && overlay == null && destination == NoorDestination.MUSHAF),
             isDark = palette.isDark
         )
         if (khushu) {

@@ -12,7 +12,7 @@ permissions:
 jobs:
   device:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -44,7 +44,8 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd noor -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
           sleep 5; tail -5 emulator.log; pgrep -f 'avd noor' > /dev/null
       - name: Build release APK
-        run: gradle assembleRelease && ls -la app/build/outputs/apk/release
+        # Newer than any release, else the offer to update covers the screens as soon as a release is published.
+        run: GITHUB_RUN_NUMBER=90000 gradle assembleRelease && ls -la app/build/outputs/apk/release
       - name: Wait for the emulator
         run: |
           booted=0

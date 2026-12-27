@@ -1457,11 +1457,13 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun onAppBackground() {
         closeReadingSegment()
         appInForeground = false
+        player.onScreen = false
         readingPageSince = 0L
     }
 
     fun onAppForeground() {
         appInForeground = true
+        player.onScreen = true
         if (readingPage > 0) readingPageSince = System.currentTimeMillis()
     }
 
