@@ -109,7 +109,7 @@ class SceneRenderer(val scene: Scene, private val w: Int, private val h: Int, pr
             Scene.NIGHT -> {
                 sky(c, intArrayOf(0xFF03050F.toInt(), 0xFF081430.toInt(), 0xFF12305A.toInt(), 0xFF2A4F7A.toInt()), floatArrayOf(0f, 0.42f, 0.8f, 1f))
                 milkyWay(c)
-                moon(c, fw * 0.77f, fh * 0.1f + 40 * u, 58 * u, 0xFF081430.toInt())
+                moon(c, fw * 0.875f, fh * 0.1f + 20 * u, 58 * u, 0xFF081430.toInt())
                 hills(c, fh - 210 * u, 60 * u, 0xFF0B1D38.toInt(), 1)
                 mosque(c, fh, 0xFF040A18.toInt())
             }

@@ -165,7 +165,7 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
             small.textSize = 36 * u
             small.color = 0xFFF1EBD8.toInt()
             small.alpha = 215
-            c.drawText(caption.subtitle, w / 2f, h * if (w > h) 0.92f else 0.835f, small)
+            c.drawText(caption.subtitle, w / 2f, h * if (w > h) 0.92f else if (h > w) 0.785f else 0.86f, small)
         }
     }
 
