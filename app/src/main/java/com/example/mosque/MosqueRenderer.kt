@@ -76,7 +76,7 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var pixelsPerMs = 0f
     private var frameMs = 16f
 
-    private class Job(val scene: MosqueScene, val cube: Cube, val passes: Int, val quick: Boolean) { var pass = 0; var face = 0; var y = 0; var x = 0 }
+    private class Job(val scene: MosqueScene, val cube: Cube, val passes: Int, val quick: Boolean) { var pass = 0; var face = 0; val at = Tiles(cube.size) }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A new context: everything from the old one is gone.
@@ -206,21 +206,19 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun tile(j: Job, side: Int): Float {
-        val n = j.cube.size
+        j.at.size(side)
         target(j.cube, FACES[j.face])
         light(j.scene, j.cube, j.pass)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA)
         GLES30.glBlendColor(0f, 0f, 0f, 1f / (j.pass + 1))
-        val w = min(side, n - j.x)
-        val h = min(side, n - j.y)
-        GLES30.glScissor(j.x, j.y, w, h)
+        val w = j.at.width
+        val h = j.at.height
+        GLES30.glScissor(j.at.x, j.at.y, w, h)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
-        j.x += side
-        if (j.x >= n) { j.x = 0; j.y += side }
-        if (j.y >= n) { j.y = 0; j.face++ }
+        if (j.at.next()) j.face++
         if (j.face == 6) {
             j.face = 0; j.pass++
             GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, j.cube.room)

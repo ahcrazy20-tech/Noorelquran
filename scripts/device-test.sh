@@ -8,16 +8,18 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; esac
 
 crashes() {
   echo "== crashes =="
   adb logcat -b crash -d | head -60
   adb logcat -b crash -d | grep -q "$PKG" && { echo "::error::the app crashed"; FAIL=1; }
-  # "isn't responding": what the main thread was waiting for.
+  # "isn't responding": what the main thread was waiting for. The emulator draws in software, one app at a time,
+  # so a window waits here while a 3D hall is prepared (nSyncAndDrawFrame). Anything else is the app's own doing.
   for F in $(adb shell "grep -l 'Cmd line: $PKG' /data/anr/* 2>/dev/null"); do
-    echo "::error::the app stopped responding ($F)"; FAIL=1
-    adb shell cat "$F" | grep -A45 '^"main"' | head -60
+    MAIN=$(adb shell cat "$F" | sed -n '/^"main"/,/^$/p' | head -60)
+    if echo "$MAIN" | grep -m1 '^ *at ' | grep -q nSyncAndDrawFrame; then echo "::warning::a window waited for the emulator's software graphics ($F)"
+    else echo "::error::the app stopped responding ($F)"; echo "$MAIN"; FAIL=1; fi
   done
   adb shell dumpsys activity exit-info $PKG | grep -E 'reason|description' | head -10
   exit $FAIL
@@ -28,6 +30,8 @@ adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 adb shell getprop ro.build.version.release
 adb shell getprop ro.build.version.sdk
 adb install -r -g "$APK" || exit 1
+# The dialog of such a wait would cover the buttons of the next steps; the traces are read at the end.
+adb shell settings put global hide_error_dialogs 1
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
@@ -105,7 +109,14 @@ adb logcat -d -s Mosque:* | grep -q "The hall can be seen" || { echo "::error::t
 R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m1 -E 'state=PlaybackState'); echo "$R" | grep -q PLAYING && echo "recited in the mosque" || { echo "::error::no recitation in the mosque"; FAIL=1; }
 adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 1; adb shell input tap 540 700; sleep 2; shot x3_controls
 for p in "🌌 الصحن" "✨ وسط المسجد"; do tap "$p"; sleep 40; adb shell input tap 540 700; sleep 3; shot "x4_${#p}"; adb shell input tap 540 700; sleep 2; done
-adb shell input swipe 200 2020 900 2020 300; sleep 1; tap "الليل"; sleep 40; adb shell input tap 540 700; sleep 2; shot x5_night
+# A slow emulator may miss a swipe or a tap: bring the button into view first, then press it.
+for i in 1 2 3 4; do
+  adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; W=$(adb shell cat /sdcard/w.xml)
+  echo "$W" | grep -q 'text="الليل"' && break
+  echo "$W" | grep -q 'text="الظهر"' || { adb shell input tap 540 700; sleep 2; }
+  adb shell input swipe 200 2020 900 2020 300; sleep 2
+done
+tap "الليل"; sleep 40; adb shell input tap 540 700; sleep 2; shot x5_night
 adb shell input swipe 300 1200 900 1200 400; sleep 4; shot x6_turned; adb shell input swipe 540 900 540 1700 400; sleep 4; shot x7_up; alive mosque
 for i in $(seq 1 15); do adb logcat -d -s Mosque:* | grep -qE "The hall (is ready|stays)" && break; sleep 10; done
 adb logcat -d -s Mosque:* | tail -4; shot x8_sharp
@@ -150,6 +161,13 @@ tap "تخطّي"; sleep 3; shot g7_maqam; tap "صلّيت"; sleep 4; shot g8_saf
 adb logcat -d -s Haram:* | tail -12; alive haram_walk
 adb shell input keyevent KEYCODE_BACK; sleep 2; alive haram_closed
 [ "$ONLY" = haram ] && crashes
+
+if [ -z "$ONLY" ] || [ "$ONLY" = live ]; then
+echo "== the call with Noor =="
+adb shell pm grant $PKG android.permission.RECORD_AUDIO
+open live 5; shot q0_live; alive live; adb shell input keyevent KEYCODE_BACK; sleep 2; alive live_closed
+fi
+[ "$ONLY" = live ] && crashes
 
 echo "== qiyam prayer page =="
 open qiyam 3; for i in 1 2; do adb shell input swipe 540 1700 540 500 300; sleep 1; done

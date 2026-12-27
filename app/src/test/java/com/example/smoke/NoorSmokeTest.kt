@@ -129,6 +129,15 @@ class NoorSmokeTest {
         listOf("ramadan", "zakat", "studio").forEach { key ->
             openFromHub(key)
         }
+        // v9.2: the call with Noor explains what it needs while there is no key.
+        openFromHub("live")
+        compose.onNodeWithTag("live_key").assertExists()
+        compose.onNodeWithTag("live_close").performClick()
+        compose.waitForIdle()
+        // Closing the call returns to the features page it was opened from; its button would close that page.
+        compose.onNodeWithTag("menu_live").assertExists()
+        compose.onNodeWithTag("nav_today").performClick()
+        compose.waitForIdle()
         // New pages from the hub (camera is skipped: no camera under Robolectric).
         listOf("khatmat", "journey", "ask", "topics").forEach { key ->
             openFromHub(key)

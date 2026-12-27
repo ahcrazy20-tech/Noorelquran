@@ -248,6 +248,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showMosque by rememberSaveable { mutableStateOf(false) }
+    var showLive by rememberSaveable { mutableStateOf(false) }
     var showHaram by rememberSaveable { mutableStateOf(false) }
     var showCinema by rememberSaveable { mutableStateOf(false) }
     val showStats = overlay == "stats"
@@ -260,6 +261,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         if (target == "briefing") { viewModel.playMorningBriefing(); return }
         if (target == "cinema") { showCinema = true; return }
         if (target == "mosque") { showMosque = true; return }
+        if (target == "live") { showLive = true; return }
         if (target == "haram") { showHaram = true; return }
         if (target == "khushu") { viewModel.setKhushu(!viewModel.khushu.value); return }
         val dest = NoorDestination.entries.firstOrNull { it.name == target }
@@ -295,6 +297,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             launch.tab == "cinema" -> showCinema = true
             launch.tab == "mosque" -> showMosque = true
             launch.tab == "haram" -> showHaram = true
+            launch.tab == "live" -> showLive = true
             launch.tab == "hisn" -> { viewModel.openHisn(null); go("hisn") }
             launch.tab in OVERLAYS -> overlay = launch.tab
         }
@@ -422,7 +425,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     // The arrow does what the back gesture does: a page inside a page (a chapter, a lesson) closes first.
     val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
-    if (showVoice) com.example.ui.screens.VoiceAssistantSheet(viewModel, palette, onDismiss = { showVoice = false })
+    if (showVoice) com.example.ui.screens.VoiceAssistantSheet(viewModel, palette, onLive = { showVoice = false; showLive = true }, onDismiss = { showVoice = false })
 
     // Two facing pages of the mushaf need the whole screen.
     val bookOpen by viewModel.openBook.collectAsState()
@@ -621,6 +624,12 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         }
     }
     if (showMosque) com.example.ui.mosque.MosqueScreen(viewModel, onClose = { showMosque = false })
+    if (showLive) com.example.ui.live.LiveScreen(
+        viewModel,
+        aiViewModel,
+        onKey = { showLive = false; go(NoorDestination.AI_COMPANION.name) },
+        onClose = { showLive = false }
+    )
     if (showHaram) com.example.ui.haram.HaramScreen(viewModel, onUmrah = { showHaram = false; go("umrah") }, onClose = { showHaram = false })
     if (showCinema) com.example.ui.studio.CinemaScreen(viewModel, onClose = { showCinema = false })
 }
