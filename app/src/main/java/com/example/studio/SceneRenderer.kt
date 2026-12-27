@@ -18,6 +18,9 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
+/** Over the sea the moon stands beside the ayah, not behind it. */
+private const val MOON_X = 0.82f
+
 /** The living backgrounds of the video studio and the cinematic listening page. */
 enum class Scene(val arabicName: String, val glyph: String) {
     NIGHT("سماء الليل", "🌙"),
@@ -119,18 +122,18 @@ class SceneRenderer(val scene: Scene, private val w: Int, private val h: Int, pr
             }
             Scene.SEA -> {
                 sky(c, intArrayOf(0xFF030B16.toInt(), 0xFF0A2A3F.toInt(), 0xFF1F5B6C.toInt(), 0xFF5E9AA0.toInt()), floatArrayOf(0f, 0.5f, 0.85f, 1f), horizon)
-                glow(c, fw * 0.5f, horizon - 190 * u, 420 * u, 0xFFD9F1EC.toInt(), 90)
+                glow(c, fw * MOON_X, fh * 0.1f + 30 * u, 420 * u, 0xFFD9F1EC.toInt(), 90)
                 fill.color = 0xFFF3F7EC.toInt()
-                c.drawCircle(fw * 0.5f, horizon - 190 * u, 62 * u, fill)
+                c.drawCircle(fw * MOON_X, fh * 0.1f + 30 * u, 62 * u, fill)
                 fill.shader = LinearGradient(0f, horizon, 0f, fh, intArrayOf(0xFF2C6A77.toInt(), 0xFF0A2C3D.toInt(), 0xFF031019.toInt()), null, Shader.TileMode.CLAMP)
                 c.drawRect(0f, horizon, fw, fh, fill)
                 fill.shader = null
             }
             Scene.DESERT -> {
                 sky(c, intArrayOf(0xFF25123A.toInt(), 0xFF6B2B4C.toInt(), 0xFFC4573F.toInt(), 0xFFF2A65A.toInt()), floatArrayOf(0f, 0.36f, 0.72f, 1f), horizon + 60 * u)
-                glow(c, fw * 0.34f, horizon - 60 * u, 520 * u, 0xFFFFD08A.toInt(), 170)
+                glow(c, fw * 0.34f, horizon - 5 * u, 520 * u, 0xFFFFD08A.toInt(), 170)
                 fill.color = 0xFFFFE2AE.toInt()
-                c.drawCircle(fw * 0.34f, horizon - 60 * u, 74 * u, fill)
+                c.drawCircle(fw * 0.34f, horizon - 5 * u, 74 * u, fill)
                 dune(c, horizon - 10 * u, 60 * u, 0.4f, 0xFF9C4A3A.toInt(), 0xFF6E2F36.toInt())
                 dune(c, horizon + 110 * u, 85 * u, 2.1f, 0xFF7A3633.toInt(), 0xFF471C2B.toInt())
                 dune(c, horizon + 270 * u, 100 * u, 4.4f, 0xFF4F2130.toInt(), 0xFF1D0C1B.toInt())
@@ -363,7 +366,7 @@ class SceneRenderer(val scene: Scene, private val w: Int, private val h: Int, pr
             val k = i / 33f
             val y = horizon + 8 * u + (fh - horizon) * 0.86f * k * k
             val width = (46 + 210 * k) * u * (0.55f + 0.45f * sin(t * 1.3f + i * 1.9f))
-            val x = fw * 0.5f + 26 * u * k * sin(t * 0.8f + i * 2.4f)
+            val x = fw * MOON_X + 26 * u * k * sin(t * 0.8f + i * 2.4f)
             line.color = Color.argb((130 * (1f - 0.75f * k)).toInt(), 226, 244, 236)
             line.strokeWidth = (2.5f + 4f * k) * u
             c.drawLine(x - width / 2, y, x + width / 2, y, line)

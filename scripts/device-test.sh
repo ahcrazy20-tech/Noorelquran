@@ -47,7 +47,9 @@ tap() {
   adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb pull /sdcard/w.xml /tmp/w.xml >/dev/null 2>&1
   XY=$(python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as E
-for n in E.parse('/tmp/w.xml').iter('node'):
+nodes = list(E.parse('/tmp/w.xml').iter('node'))
+# The whole text first: a button before a sentence that begins with the same word.
+for n in sorted(nodes, key=lambda n: n.get('text') != sys.argv[1]):
     if n.get('text', '').startswith(sys.argv[1]):
         a = list(map(int, re.findall(r'\d+', n.get('bounds')))); print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2); break
 PY
@@ -92,12 +94,15 @@ echo "== cinema =="
 # Leave the page first, so that its video is not cut off while it plays.
 adb shell input keyevent KEYCODE_BACK; sleep 2; fresh; open cinema 15; shot v7_cinema; sleep 5; shot v8_cinema; alive cinema
 adb shell input tap 540 1000; sleep 1; shot v9_cinema_controls
+# Paused, the buttons stay on screen.
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; SC=0
+for e in 🌙 🌅 🏜 🌧 ✨; do tap "$e"; SC=$((SC + 1)); shot "va_scene_$SC"; done
 adb shell input keyevent KEYCODE_BACK; adb shell input keyevent KEYCODE_MEDIA_STOP; sleep 2
 
 echo "== the assistant does what it is asked, without a key =="
 fresh; open voice 4; shot w0_voice; tap "صحيني للقيام"; sleep 2; shot w1_ask; tap "نفّذ"; shot w2_done
 adb shell cat /data/data/$PKG/shared_prefs/noor_daily.xml | tr -d "\n" | grep -q LAST_THIRD && echo "qiyam alarm is on" || { echo "::error::the assistant did not set the alarm"; FAIL=1; }
-tap "فاضلي إيه النهارده"; shot w3_brief; alive assistant_actions
+open voice 4; tap "فاضلي إيه النهارده"; shot w3_brief; alive assistant_actions
 
 playing() { sleep 12; adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='; }
 echo "== Google Assistant request =="
