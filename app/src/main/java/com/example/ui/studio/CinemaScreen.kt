@@ -143,7 +143,7 @@ fun CinemaScreen(viewModel: NoorMainViewModel, onClose: () -> Unit) {
     ) {
         SceneView(
             scene, null, current?.timeline,
-            Caption("سورة ${surahName(shown.surah)}", if (controls) "" else reciter.nameArabic), highlight = timed, Modifier.fillMaxSize()
+            Caption("سورة ${surahName(shown.surah)}", if (controls) "" else reciter.nameArabic), highlight = timed && reciter.timesWords, Modifier.fillMaxSize()
         ) { place() }
 
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {

@@ -29,7 +29,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +50,7 @@ import com.example.studio.SceneRenderer
 import com.example.studio.StudioState
 import com.example.studio.StudioViewModel
 import com.example.studio.VideoFormat
+import com.example.ui.daily.Choice
 import com.example.ui.daily.Choices
 import com.example.ui.daily.DailyPage
 import com.example.ui.daily.SwitchRow
@@ -147,10 +151,13 @@ fun StudioScreen(studio: StudioViewModel) {
             }
             Panel(palette) {
                 Title("القارئ", palette)
-                Choices(studio.reciters.map { it.id to it.nameArabic }, { it == spec.reciterId }, palette) { id -> studio.update { it.copy(reciterId = id) } }
+                var picking by remember { mutableStateOf(false) }
+                val chosen = remember(spec.reciterId) { com.example.data.local.Reciters.byId(spec.reciterId) }
+                Choice("${chosen?.nameArabic.orEmpty()}  ▾", false, palette, Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("studio_reciter")) { picking = true }
+                if (picking) com.example.ui.components.ReciterPicker(spec.reciterId, onDismiss = { picking = false }) { r -> picking = false; studio.update { it.copy(reciterId = r.id) } }
                 Title("الشكل", palette)
                 Choices(VideoFormat.entries.map { it to "${it.arabicName} (${it.use})" }, { it == spec.format }, palette) { f -> studio.update { it.copy(format = f) } }
-                SwitchRow("نوّر الكلمات مع الصوت", null, spec.highlight, palette) { on -> studio.update { it.copy(highlight = on) } }
+                SwitchRow("نوّر الكلمات مع الصوت", if (chosen?.timesWords == false) "القارئ ده متوقّت آية بآية، فالكلمات مش هتنوّر واحدة واحدة." else null, spec.highlight, palette) { on -> studio.update { it.copy(highlight = on) } }
                 SwitchRow("اكتب اسم القارئ", null, spec.showReciter, palette) { on -> studio.update { it.copy(showReciter = on) } }
             }
         }

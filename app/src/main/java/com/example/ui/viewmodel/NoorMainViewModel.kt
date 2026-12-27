@@ -81,6 +81,8 @@ data class PrayerDay(
 const val SELF_REPORTED_ACCURACY = -1L
 
 /** One uninterrupted stay on a page counts at most this long (the phone left open on a page). */
+/** Closer than this, prayer times differ by a few minutes at most. */
+private const val TRAVEL_KM = 80
 private const val MAX_SEGMENT_MS = 4 * 60_000L
 
 class NoorMainViewModel(application: Application) : AndroidViewModel(application), com.example.agent.AgentHost {
@@ -440,7 +442,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     // =====================================================================
 
     private fun reciterById(id: String): ReciterInfo =
-        QuranStaticCatalog.worldReciters.firstOrNull { it.id == id } ?: QuranStaticCatalog.worldReciters.first()
+        com.example.data.local.Reciters.byId(id) ?: QuranStaticCatalog.worldReciters.first()
 
     fun selectReciter(reciter: ReciterInfo) {
         stopAudioPlayback()
@@ -449,7 +451,12 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun audioFor(verses: List<QuranVerse>, reciterOverride: ReciterInfo? = null): List<AyahAudio> {
-        val reciter = reciterOverride ?: selectedReciter.value
+        // Read from the settings: [selectedReciter] follows a moment later when the reciter was just changed.
+        val chosen = reciterOverride ?: reciterById(prefs.current.reciterId)
+        // Some reciters did not record every surah: another voice is better than silence.
+        val missing = verses.firstOrNull { !chosen.has(it.surah) }
+        val reciter = if (missing == null) chosen else QuranStaticCatalog.worldReciters.first()
+        if (missing != null) _statusBannerMessage.value = "الشيخ ${chosen.nameArabic} مسجّلش سورة ${surahMeta(missing.surah).nameArabic}، فشغّلتها بصوت ${reciter.nameArabic}"
         return verses.map { v ->
             AyahAudio(
                 surah = v.surah,
@@ -488,6 +495,23 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             val s = prefs.current
             player.play(audioFor(verses, reciterById(reciterId)), 0, 1, s.playbackSpeed, false)
         }
+    }
+
+    fun surahVerses(surah: Int): List<QuranVerse> = store.surah(surah)
+
+    /** Kids corner: a whole surah with a teaching voice; with [repeat] it waits after every ayah. */
+    fun playLesson(surah: Int, reciterId: String, repeat: Boolean) {
+        viewModelScope.launch {
+            store.ensureLoaded()
+            val verses = store.surah(surah)
+            if (verses.isNotEmpty()) player.play(audioFor(verses, reciterById(reciterId)), 0, 1, 1f, repeat)
+        }
+    }
+
+    /** Ayat for the search that covers the whole app; the mushaf keeps its own search. */
+    suspend fun findAyat(query: String): List<QuranVerse> {
+        store.ensureLoaded()
+        return store.search(query)
     }
 
     /** Plays from [ayah] of [surah] to the end of that surah (used by the mushaf page "play from here"). */
@@ -905,6 +929,35 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         _statusBannerMessage.value = "تم ضبط المواقيت والقبلة على ${city.nameArabic}"
     }
 
+    /** The saved city is not where the phone is: [km] away, or null when only the clock says so. */
+    data class Travel(val city: String, val km: Int?, val at: String)
+
+    private val _travel = MutableStateFlow<Travel?>(null)
+    val travel: StateFlow<Travel?> = _travel.asStateFlow()
+
+    fun checkTravel() {
+        val place = prefs.current.place ?: return
+        viewModelScope.launch {
+            val kept = com.example.daily.HomeLayoutStore.get(app).keepCityAt
+            val here = locationManager.lastLocation()
+            val now = System.currentTimeMillis()
+            val phone = java.util.TimeZone.getDefault()
+            _travel.value = if (here != null) {
+                fun far(lat: Double, lng: Double): Int = FloatArray(1).also { android.location.Location.distanceBetween(lat, lng, here.latitude, here.longitude, it) }[0].div(1000).toInt()
+                val km = far(place.latitude, place.longitude)
+                val keptHere = kept?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }?.let { (lat, lng) -> far(lat, lng) < TRAVEL_KM } == true
+                if (km < TRAVEL_KM || keptHere) null else Travel(place.nameArabic, km, "${here.latitude},${here.longitude}")
+            } else if (phone.getOffset(now) != java.util.TimeZone.getTimeZone(place.timeZoneId).getOffset(now) && kept != phone.id) Travel(place.nameArabic, null, phone.id)
+            else null
+        }
+    }
+
+    /** The user wants the times of the saved city even from here. */
+    fun keepCity() {
+        com.example.daily.HomeLayoutStore.get(app).keepCityAt = _travel.value?.at
+        _travel.value = null
+    }
+
     fun updateDeviceLocationFromGps() {
         if (_isUpdatingLocation.value) return
         viewModelScope.launch {
@@ -912,6 +965,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             locationManager.fetchCurrentPlace()
                 .onSuccess { place ->
                     prefs.update { it.copy(place = place) }
+                    _travel.value = null
                     refreshPrayerDay()
                     val bearing = LocationAndQiblaManager.qiblaBearing(place.latitude, place.longitude).toInt()
                     _statusBannerMessage.value = "تم تحديد موقعك: ${place.nameArabic} • القبلة ${bearing}°"
@@ -983,8 +1037,13 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         val ids = QuranStaticCatalog.adhkarCatalog.map { it.id } +
             QuranStaticCatalog.dailyDhikrChecklist.map { it.first } +
             listOf("sebha", com.example.notifications.SalawatReminder.COUNTER_KEY)
-        _todayCounters.value = ids.associateWith { prefs.dailyCounter(key, it) }
+        _todayCounters.value = ids.associateWith { prefs.dailyCounter(key, it) } + prefs.dailyCounters(key, com.example.library.Hisn.PREFIX)
     }
+
+    /** The open chapter of «حصن المسلم», or null for the list of chapters. */
+    private val _hisnChapter = MutableStateFlow<String?>(null)
+    val hisnChapter: StateFlow<String?> = _hisnChapter.asStateFlow()
+    fun openHisn(id: String?) { _hisnChapter.value = id }
 
     fun setCounter(id: String, value: Int) {
         prefs.setDailyCounter(dayKey(), id, value)
@@ -1250,7 +1309,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     override fun agentPlay(surah: Int, ayah: Int, reciterId: String?) {
         viewModelScope.launch {
             store.ensureLoaded()
-            reciterId?.let { id -> QuranStaticCatalog.worldReciters.firstOrNull { it.id == id }?.let(::selectReciter) }
+            reciterId?.let { id -> com.example.data.local.Reciters.byId(id)?.let(::selectReciter) }
             playFrom(surah, ayah)
         }
     }
@@ -1534,7 +1593,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     private suspend fun executeVoice(cmd: com.example.domain.VoiceCommand): String {
         return when (cmd) {
             is com.example.domain.VoiceCommand.PlaySurah -> {
-                cmd.reciterId?.let { id -> QuranStaticCatalog.worldReciters.firstOrNull { it.id == id }?.let(::selectReciter) }
+                cmd.reciterId?.let { id -> com.example.data.local.Reciters.byId(id)?.let(::selectReciter) }
                 val meta = surahMeta(cmd.surah)
                 selectSurah(meta, cmd.fromAyah)
                 val verses = store.surah(cmd.surah)
@@ -1542,7 +1601,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
                 val start = ((cmd.fromAyah ?: 1) - 1).coerceIn(0, (verses.size - 1).coerceAtLeast(0))
                 player.play(audioFor(verses), start, s.ayahRepeatCount, s.playbackSpeed, _shadowingMode.value)
                 navigate("MUSHAF")
-                val reciter = QuranStaticCatalog.worldReciters.firstOrNull { it.id == prefs.current.reciterId }?.nameArabic.orEmpty()
+                val reciter = com.example.data.local.Reciters.byId(prefs.current.reciterId)?.nameArabic.orEmpty()
                 "أبشر، أشغّل سورة ${meta.nameArabic}${cmd.fromAyah?.let { " من الآية $it" }.orEmpty()} بصوت الشيخ $reciter"
             }
             is com.example.domain.VoiceCommand.OpenSurah -> {
@@ -1589,7 +1648,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
                 "أبحث لك عن آيات عن ${cmd.query}"
             }
             is com.example.domain.VoiceCommand.SetReciter -> {
-                val r = QuranStaticCatalog.worldReciters.first { it.id == cmd.reciterId }
+                val r = reciterById(cmd.reciterId)
                 selectReciter(r)
                 "اخترت الشيخ ${r.nameArabic}. قل مثلاً «شغّل سورة الملك»"
             }

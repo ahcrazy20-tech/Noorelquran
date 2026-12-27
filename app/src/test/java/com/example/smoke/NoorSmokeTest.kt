@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.MainActivity
 import com.example.data.prefs.NoorPreferences
@@ -69,7 +70,7 @@ class NoorSmokeTest {
         }
         compose.onNodeWithTag("open_settings").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("open_settings").performClick()
+        compose.onNodeWithTag("nav_back").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("open_stats").performClick()
         compose.waitForIdle()
@@ -82,6 +83,26 @@ class NoorSmokeTest {
             compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
             compose.waitForIdle()
         }
+        // v6.0 pages. "search" is not a tile: it opens from the Today page and from the hub.
+        listOf("hisn", "umrah", "kids", "home").forEach { key ->
+            compose.onNodeWithTag("open_more").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        // Back goes to the page that opened this one, then out of it.
+        compose.onNodeWithTag("nav_back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("hub_global").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("global_search").performTextInput("البقرة ٢٥٥")
+        compose.waitForIdle()
+        compose.onNodeWithTag("search_place").assertExists()
+        compose.onNodeWithTag("nav_back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("hub_search").assertExists()
+        compose.onNodeWithTag("nav_today").performClick()
+        compose.waitForIdle()
         // v5.0 pages (the camera qibla is skipped like the camera mushaf).
         listOf("ramadan", "zakat", "studio").forEach { key ->
             compose.onNodeWithTag("open_more").performClick()

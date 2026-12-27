@@ -61,7 +61,7 @@ sealed interface AgentAction {
     data class Play(val surah: Int, val ayah: Int = 1, val reciterId: String? = null) : AgentAction {
         override val needsYes get() = false
         override val summary get() = "▶️ سورة ${surahName(surah)}" + (if (ayah > 1) " من آية ${ar(ayah)}" else "") +
-            (reciterId?.let { id -> QuranStaticCatalog.worldReciters.firstOrNull { it.id == id } }?.let { " بصوت ${it.nameArabic}" } ?: "")
+            (reciterId?.let { id -> com.example.data.local.Reciters.byId(id) }?.let { " بصوت ${it.nameArabic}" } ?: "")
     }
 
     data class SleepTimer(val minutes: Int) : AgentAction {
@@ -102,7 +102,8 @@ object AgentTools {
         "TODAY" to "صفحة اليوم", "MUSHAF" to "المصحف", "PRAYER_ADHKAR" to "الصلاة والأذكار", "ramadan" to "رمضان", "salah" to "سجل الصلاة",
         "qiyam" to "قيام الليل", "appointments" to "مواعيد السور", "khatmat" to "ختماتي", "hifzplan" to "خطة الحفظ", "review" to "المراجعة الذكية",
         "mutashabihat" to "المتشابهات", "reciters" to "القراء والتحميل", "audio" to "الإذاعات", "cinema" to "الوضع السينمائي", "studio" to "استوديو الفيديو",
-        "arqibla" to "القبلة بالكاميرا", "zakat" to "حاسبة الزكاة", "stats" to "إنجازاتي", "backup" to "النسخ الاحتياطي", "settings" to "الإعدادات", "shazam" to "ما هذه الآية؟"
+        "arqibla" to "القبلة بالكاميرا", "zakat" to "حاسبة الزكاة", "stats" to "إنجازاتي", "backup" to "النسخ الاحتياطي", "settings" to "الإعدادات", "shazam" to "ما هذه الآية؟",
+        "hisn" to "حصن المسلم والأذكار", "umrah" to "رفيق العمرة", "kids" to "ركن الأطفال", "search" to "البحث", "home" to "ترتيب صفحة اليوم"
     )
 
     const val RULES = "\n- إذا طلب المستخدم صراحةً تنفيذ شيء في التطبيق (تسجيل صلاة أو صيام، منبه، تذكير بسورة، ختمة، خطة حفظ، تشغيل تلاوة، فتح صفحة، فيديو) فاستدعِ الدالة المناسبة بدل الشرح، ويمكن استدعاء أكثر من دالة. التطبيق سيعرض الطلب على المستخدم ليوافق، فلا تقل إنه نُفِّذ." +
@@ -135,7 +136,7 @@ object AgentTools {
                 "half_pages_per_day" to int("New half pages a day, 1-10"), "from_start" to bool("true to begin at Al-Baqarah, false to begin at juz 30")),
             fn("set_prayer_reminder", "Alert some minutes before every prayer", listOf("minutes"), "minutes" to int("0 to turn off")),
             fn("play_surah", "Play a recitation", listOf("surah"), "surah" to int("Surah number"), "ayah" to int("First ayah"),
-                "reciter" to choice("Reciter id", QuranStaticCatalog.worldReciters.map { it.id })),
+                "reciter" to JSONObject().put("type", "string").put("description", "Reciter's full name in Arabic")),
             fn("sleep_timer", "Stop the recitation after some minutes", listOf("minutes"), "minutes" to int("Minutes")),
             fn("make_video", "Open the video studio on some ayat", listOf("surah", "from"), "surah" to int("Surah number"), "from" to int("First ayah"), "to" to int("Last ayah")),
             fn("open_page", "Open a page of the app", listOf("page"), "page" to choice(PAGES.entries.joinToString { "${it.key}=${it.value}" }, PAGES.keys.toList()))
@@ -146,6 +147,9 @@ object AgentTools {
         "SATURDAY" to Calendar.SATURDAY, "SUNDAY" to Calendar.SUNDAY, "MONDAY" to Calendar.MONDAY, "TUESDAY" to Calendar.TUESDAY,
         "WEDNESDAY" to Calendar.WEDNESDAY, "THURSDAY" to Calendar.THURSDAY, "FRIDAY" to Calendar.FRIDAY
     )
+
+    private fun reciterNamed(name: String): String? =
+        com.example.data.local.Reciters.byId(name)?.id ?: com.example.data.local.Reciters.search(name).firstOrNull()?.id
 
     /** The action a model asked for, or null when its values make no sense. */
     fun fromCall(name: String, a: JSONObject): AgentAction? {
@@ -169,7 +173,7 @@ object AgentTools {
             "start_khatmah" -> a.optInt("days").takeIf { it in 1..3650 }?.let { AgentAction.StartKhatmah(it) }
             "start_hifz_plan" -> a.optInt("half_pages_per_day").takeIf { it in 1..10 }?.let { AgentAction.StartHifz(it, if (a.optBoolean("from_start")) HifzOrder.FROM_BAQARAH else HifzOrder.FROM_AMMA) }
             "set_prayer_reminder" -> a.optInt("minutes", -1).takeIf { it in 0..60 }?.let { AgentAction.SetPrayerReminder(it) }
-            "play_surah" -> surah()?.let { s -> AgentAction.Play(s, ayah("ayah", s, 1) ?: 1, a.optString("reciter").takeIf { id -> QuranStaticCatalog.worldReciters.any { it.id == id } }) }
+            "play_surah" -> surah()?.let { s -> AgentAction.Play(s, ayah("ayah", s, 1) ?: 1, a.optString("reciter").takeIf { it.isNotBlank() }?.let(::reciterNamed)) }
             "sleep_timer" -> a.optInt("minutes").takeIf { it in 1..180 }?.let { AgentAction.SleepTimer(it) }
             "make_video" -> {
                 val s = surah() ?: return null

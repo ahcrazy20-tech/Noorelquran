@@ -87,6 +87,7 @@ data class DailyPrayerTimes(
     val minutes: Map<Prayer, Int>,
     val timeZoneId: String
 ) {
+    /** "4:05 ص": the 12-hour clock, as in the rest of the app. */
     fun formatted(prayer: Prayer): String = formatMinutes(minutes.getValue(prayer))
 
     /** Epoch millis of the given prayer on this day. */
@@ -100,7 +101,7 @@ data class DailyPrayerTimes(
     companion object {
         fun formatMinutes(total: Int): String {
             val m = ((total % 1440) + 1440) % 1440
-            return String.format(java.util.Locale.US, "%02d:%02d", m / 60, m % 60)
+            return String.format(java.util.Locale.US, "%d:%02d %s", (m / 60 + 11) % 12 + 1, m % 60, if (m < 720) "ص" else "م")
         }
     }
 }

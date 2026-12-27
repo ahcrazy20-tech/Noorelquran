@@ -60,7 +60,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val downloads = AudioDownloadManager(application)
 
     /** Reciters whose recording is timed word by word. */
-    val reciters: List<ReciterInfo> = QuranStaticCatalog.worldReciters.filter { it.qdcId != null }
+    val reciters: List<ReciterInfo> = com.example.data.local.Reciters.all.filter { it.qdcId != null }
 
     private val _spec = MutableStateFlow(
         NoorPreferences.get(application).current.reciterId.let { id -> VideoSpec(reciterId = (reciters.firstOrNull { it.id == id } ?: reciters.first()).id) }
@@ -110,7 +110,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun timelineFor(s: VideoSpec): AyahTimeline? {
-        val timings = RecitationTimings.get(app, reciter(s.reciterId).qdcId!!, s.surah) ?: return null
+        val timings = RecitationTimings.get(app, reciter(s.reciterId).takeIf { it.has(s.surah) }?.qdcId ?: return null, s.surah) ?: return null
         val texts = Quran.ayahsOfSurah(app, s.surah).filter { it.number in s.from..s.to }.map { it.text }
         return AyahTimeline.build(timings, s.from, texts, if (s.format == VideoFormat.WIDE) 80 else 62)
     }
@@ -176,7 +176,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         dir.listFiles { f -> f.name.startsWith("noor_") }?.forEach { it.delete() }
         val file = File(dir, "noor_${s.surah}_${s.from}-${s.to}_${System.currentTimeMillis() / 1000}.mp4")
         val scene = SceneRenderer(s.scene, s.format.width, s.format.height, s.photo)
-        val text = AyahPainter(app, s.format.width, s.format.height, s.highlight)
+        val text = AyahPainter(app, s.format.width, s.format.height, s.highlight && r.timesWords)
         val caption = caption(s)
         VideoExporter.export(
             file, s.format.width, s.format.height, timeline.lengthMs, audio,

@@ -54,7 +54,8 @@ object QuranStaticCatalog {
             style = "مرتل الحرم المكي",
             country = "السعودية",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.mahermuaiqly",
-            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.mahermuaiqly"
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.mahermuaiqly",
+            qdcId = com.example.data.remote.RecitationTimings.MP3QURAN + 102
         ),
         ReciterInfo(
             id = "ar.abdurrahmaansudais",
@@ -83,7 +84,8 @@ object QuranStaticCatalog {
             style = "مرتل ندي",
             country = "السعودية",
             surahAudioBaseUrl = "https://cdn.islamic.network/quran/audio-surah/128/ar.ahmedajamy",
-            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.ahmedajamy"
+            ayahAudioBaseUrl = "https://cdn.islamic.network/quran/audio/128/ar.ahmedajamy",
+            qdcId = com.example.data.remote.RecitationTimings.MP3QURAN + 5
         ),
         ReciterInfo(
             id = "qdc.yasserdossari",

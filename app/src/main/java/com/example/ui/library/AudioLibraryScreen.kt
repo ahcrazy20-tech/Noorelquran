@@ -260,8 +260,7 @@ private fun PlaylistsTab(vm: LibraryViewModel, palette: NoorPalette) {
 /** Choose a reciter of the app and a surah to add to a playlist. */
 @Composable
 fun AddSurahDialog(palette: NoorPalette, onDismiss: () -> Unit, onAdd: (PlayItem) -> Unit) {
-    val reciters = QuranStaticCatalog.worldReciters
-    var reciter by remember { mutableStateOf(reciters.first()) }
+    var reciter by remember { mutableStateOf(QuranStaticCatalog.worldReciters.first()) }
     var surah by remember { mutableIntStateOf(1) }
     var menuR by remember { mutableStateOf(false) }
     var menuS by remember { mutableStateOf(false) }
@@ -273,9 +272,7 @@ fun AddSurahDialog(palette: NoorPalette, onDismiss: () -> Unit, onAdd: (PlayItem
                 Text("القارئ", color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
                 Column {
                     OutlinedButton(onClick = { menuR = true }, modifier = Modifier.fillMaxWidth()) { Text(reciter.nameArabic, color = palette.text) }
-                    DropdownMenu(expanded = menuR, onDismissRequest = { menuR = false }, containerColor = palette.surface) {
-                        reciters.forEach { r -> DropdownMenuItem(text = { Text(r.nameArabic, color = palette.text) }, onClick = { reciter = r; menuR = false }) }
-                    }
+                    if (menuR) com.example.ui.components.ReciterPicker(reciter.id, onDismiss = { menuR = false }) { reciter = it; menuR = false }
                 }
                 Text("السورة", color = palette.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
                 Column {

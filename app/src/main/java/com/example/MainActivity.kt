@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
@@ -78,7 +79,8 @@ private val OVERLAYS = setOf(
     "audio", "tadabbur", "journal", "books", "riwayat", "backup",
     "mutashabihat", "shazam", "review", "compare", "galaxy", "a11y",
     "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments",
-    "studio", "ramadan", "zakat", "arqibla"
+    "studio", "ramadan", "zakat", "arqibla",
+    "umrah", "kids", "search", "home", "hisn"
 )
 
 private val OVERLAY_TITLES = mapOf(
@@ -110,7 +112,12 @@ private val OVERLAY_TITLES = mapOf(
     "studio" to "استوديو الفيديو",
     "ramadan" to "رمضان",
     "zakat" to "حاسبة الزكاة",
-    "arqibla" to "القبلة بالكاميرا"
+    "arqibla" to "القبلة بالكاميرا",
+    "umrah" to "رفيق العمرة",
+    "kids" to "ركن الأطفال",
+    "search" to "البحث",
+    "home" to "ترتيب صفحة اليوم",
+    "hisn" to "حصن المسلم"
 )
 
 enum class NoorDestination(val label: String, val title: String, val icon: ImageVector, val tag: String) {
@@ -235,8 +242,10 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showCinema by rememberSaveable { mutableStateOf(false) }
-    val showSettings = overlay == "settings"
     val showStats = overlay == "stats"
+
+    /** The pages under the open one, so that back returns to the page that opened it. */
+    var trail by rememberSaveable { mutableStateOf("") }
 
     fun go(target: String) {
         // Some hub entries are actions, not pages.
@@ -244,8 +253,19 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         if (target == "cinema") { showCinema = true; return }
         if (target == "khushu") { viewModel.setKhushu(!viewModel.khushu.value); return }
         val dest = NoorDestination.entries.firstOrNull { it.name == target }
-        if (dest != null) { destination = dest; overlay = null } else overlay = target
+        if (dest != null) { destination = dest; overlay = null; trail = "" } else {
+            // Going to a page that is already underneath returns to it, so back never walks in circles.
+            val under = (trail.split(',') + listOfNotNull(overlay)).filter { it.isNotEmpty() }
+            trail = under.takeWhile { it != target }.joinToString(",")
+            overlay = target
+        }
     }
+
+    fun back() {
+        overlay = trail.substringAfterLast(',').ifEmpty { null }
+        trail = trail.substringBeforeLast(',', "")
+    }
+    LaunchedEffect(overlay) { if (overlay == null) trail = "" }
 
     LaunchedEffect(launch) {
         val ask = launch.play
@@ -260,8 +280,10 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             launch.tab == "today" -> go(NoorDestination.TODAY.name)
             launch.tab == "mushaf" -> go(NoorDestination.MUSHAF.name)
             launch.tab == "briefing" -> { go(NoorDestination.PRAYER_ADHKAR.name); viewModel.playMorningBriefing() }
+            launch.tab == "adhkar" -> { viewModel.openHisn(com.example.library.Hisn.forNow()); go("hisn") }
             launch.tab == "voice" -> showVoice = true
             launch.tab == "cinema" -> showCinema = true
+            launch.tab == "hisn" -> { viewModel.openHisn(null); go("hisn") }
             launch.tab in OVERLAYS -> overlay = launch.tab
         }
     }
@@ -380,10 +402,13 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
 
     BackHandler(enabled = overlay != null || destination != start) {
         when {
-            overlay != null -> overlay = null
+            overlay != null -> back()
             else -> destination = start
         }
     }
+
+    // The arrow does what the back gesture does: a page inside a page (a chapter, a lesson) closes first.
+    val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
     if (showVoice) com.example.ui.screens.VoiceAssistantSheet(viewModel, palette, onDismiss = { showVoice = false })
 
@@ -402,7 +427,9 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = { overlay = if (showSettings) null else "settings" }, modifier = Modifier.testTag("open_settings")) {
+                    if (overlay != null) IconButton(onClick = { backDispatcher?.onBackPressed() ?: back() }, modifier = Modifier.testTag("nav_back")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع", tint = palette.accent)
+                    } else IconButton(onClick = { go("settings") }, modifier = Modifier.testTag("open_settings")) {
                         Icon(Icons.Default.Settings, contentDescription = "الإعدادات", tint = palette.accent)
                     }
                 },
@@ -410,10 +437,10 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     IconButton(onClick = { showVoice = true }, modifier = Modifier.testTag("open_voice")) {
                         Icon(Icons.Default.Mic, contentDescription = "المساعد الصوتي", tint = palette.accent)
                     }
-                    IconButton(onClick = { overlay = if (showStats) null else "stats" }, modifier = Modifier.testTag("open_stats")) {
+                    IconButton(onClick = { if (showStats) back() else go("stats") }, modifier = Modifier.testTag("open_stats")) {
                         Icon(Icons.Default.Star, contentDescription = "إنجازاتي", tint = palette.accent)
                     }
-                    IconButton(onClick = { overlay = if (overlay == "hub") null else "hub" }, modifier = Modifier.testTag("open_more")) {
+                    IconButton(onClick = { if (overlay == "hub") back() else go("hub") }, modifier = Modifier.testTag("open_more")) {
                         Icon(Icons.Default.Menu, contentDescription = "كل المميزات", tint = palette.accent)
                     }
                 },
@@ -487,13 +514,18 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         ) { target ->
             when (target) {
                 NoorDestination.TODAY.name -> com.example.ui.daily.TodayScreen(viewModel, onOpen = ::go)
-                "hub" -> com.example.ui.daily.HubScreen(khushu, onOpen = ::go)
+                "hub" -> com.example.ui.daily.HubScreen(khushu, onOpen = { if (it == "hisn") viewModel.openHisn(null); go(it) })
                 "hifzplan" -> com.example.ui.daily.HifzPlanScreen(viewModel, deep, onOpen = ::go)
                 "salah" -> com.example.ui.daily.SalahScreen(viewModel)
                 "qiyam" -> com.example.ui.daily.QiyamScreen(viewModel, onOpen = ::go)
                 "appointments" -> com.example.ui.daily.AppointmentsScreen(viewModel, onOpen = ::go)
                 "studio" -> com.example.ui.studio.StudioScreen(studio)
                 "ramadan" -> com.example.ui.ramadan.RamadanScreen(viewModel, onOpen = ::go)
+                "hisn" -> com.example.ui.library.HisnScreen(viewModel)
+                "umrah" -> com.example.ui.umrah.UmrahScreen(onOpen = ::go)
+                "kids" -> com.example.ui.kids.KidsScreen(viewModel)
+                "search" -> com.example.ui.daily.SearchScreen(viewModel, onOpen = ::go)
+                "home" -> com.example.ui.daily.HomeLayoutScreen()
                 "zakat" -> com.example.ui.ramadan.ZakatScreen()
                 "arqibla" -> com.example.ui.ramadan.QiblaCameraScreen(viewModel)
                 "settings" -> SettingsScreen(viewModel = viewModel)
@@ -536,7 +568,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     onOpenKhatmat = { overlay = "khatmat" }
                 )
                 NoorDestination.AI_COMPANION.name -> AiQuranCompanionScreen(aiViewModel = aiViewModel, mainViewModel = viewModel)
-                else -> PrayerAndAdhkarScreen(viewModel = viewModel, onOpenMushaf = { destination = NoorDestination.MUSHAF })
+                else -> PrayerAndAdhkarScreen(viewModel = viewModel, onOpenMushaf = { destination = NoorDestination.MUSHAF }, onOpenHisn = { viewModel.openHisn(it); go("hisn") })
             }
         }
         if (showFullPlayer && nowPlaying != null) {

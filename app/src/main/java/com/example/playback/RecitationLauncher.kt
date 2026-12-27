@@ -32,7 +32,7 @@ object RecitationLauncher {
         val verses = store.surah(surah)
         if (verses.isEmpty()) return
         val s = NoorPreferences.get(app).current
-        val reciter = QuranStaticCatalog.worldReciters.firstOrNull { it.id == s.reciterId } ?: QuranStaticCatalog.worldReciters.first()
+        val reciter = com.example.data.local.Reciters.byId(s.reciterId)?.takeIf { it.has(surah) } ?: QuranStaticCatalog.worldReciters.first()
         val name = QuranStaticCatalog.allSurahs.firstOrNull { it.number == surah }?.nameArabic.orEmpty()
         val files = AudioDownloadManager(app)
         val items = verses.map { v ->

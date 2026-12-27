@@ -78,6 +78,10 @@ class NoorPreferences private constructor(context: Context) {
     /** Counters that reset every day (tasbeeh / adhkar), keyed by "yyyyMMdd|key". */
     fun dailyCounter(dayKey: String, key: String): Int = prefs.getInt("cnt|$dayKey|$key", 0)
 
+    /** Every counter of a day whose key starts with [prefix]. */
+    fun dailyCounters(dayKey: String, prefix: String): Map<String, Int> =
+        prefs.all.entries.mapNotNull { (k, v) -> if (v is Int && k.startsWith("cnt|$dayKey|$prefix")) k.substringAfterLast('|') to v else null }.toMap()
+
     fun setDailyCounter(dayKey: String, key: String, value: Int) {
         prefs.edit().putInt("cnt|$dayKey|$key", value).apply()
     }
