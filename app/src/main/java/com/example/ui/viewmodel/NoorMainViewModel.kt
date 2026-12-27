@@ -226,7 +226,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             .map<List<LocalAdhkarLogEntity>, FirestoreListState<AdhkarLog>> { list -> FirestoreListState.Success(list.map { it.toDomain() }) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), FirestoreListState.Loading)
 
-    init {
+    /** Called at the end of the class: these start at once and need every field below to exist. */
+    private fun begin() {
         viewModelScope.launch {
             store.ensureLoaded()
             _quranReady.value = true
@@ -2207,4 +2208,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         voiceSpeech.stop()
         if (_khushu.value) com.example.util.KhushuMode.apply(app, false)
     }
+
+    // Last on purpose. When the app was opened again while a recitation was playing, this ran before the
+    // fields further down were made, and the app closed.
+    init { begin() }
 }

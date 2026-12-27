@@ -82,6 +82,9 @@ fresh; open cinema 15
 R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"
 adb logcat -d | grep -A45 -E "Playback error|ExoPlayerImplInternal" | cut -c1-220 | head -70
 echo "$R" | grep -q "PLAYING" || { echo "::error::nothing plays: stopping here"; exit 1; }
+# Opened again while it recites: the process lives on, the screen is made anew.
+P=$(adb shell pidof $PKG); adb shell am start -W --activity-clear-task -n $PKG/com.example.MainActivity --es open_tab cinema | grep -E 'TotalTime|Error'; sleep 6
+[ "$P" = "$(adb shell pidof $PKG)" ] || { echo "::error::the app closed when it was opened again during a recitation"; FAIL=1; }
 shot c1_cinema; sleep 4; shot c2_cinema; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2; shot c3_cinema_paused; alive cinema
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell input keyevent KEYCODE_BACK
 
