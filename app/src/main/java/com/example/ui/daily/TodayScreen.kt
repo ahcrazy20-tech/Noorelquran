@@ -9,6 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -42,6 +45,8 @@ import com.example.ui.theme.quranTextStyle
 import com.example.ui.viewmodel.NoorMainViewModel
 import com.example.daily.DailySettingsStore
 import com.example.daily.HifzPart
+import com.example.daily.HomeCard
+import com.example.daily.HomeLayoutStore
 import com.example.daily.HifzPlanStore
 import com.example.daily.NightTimes
 import com.example.daily.QiyamLog
@@ -70,16 +75,61 @@ fun TodayScreen(viewModel: NoorMainViewModel, onOpen: (String) -> Unit) {
     val settings by viewModel.settings.collectAsState()
     val night = remember(settings, now / 600_000L) { QiyamPlanner.night(settings, now) }
 
+    val context = LocalContext.current
+    val layout by remember { HomeLayoutStore.get(context) }.layout.collectAsState()
+
     DailyPage(palette) {
-        NextPrayerCard(day, now, palette, onOpen)
-        com.example.ui.ramadan.RamadanToday(settings, now, palette, onOpen)
-        WirdCard(viewModel, khatmat, palette, onOpen)
-        HifzCardToday(palette, onOpen)
-        AppointmentsToday(viewModel, now, palette, onOpen)
-        if (night != null) QiyamToday(night, now, palette, onOpen)
-        Shortcuts(palette, onOpen)
-        if (ready) AyahOfTheDay(viewModel, palette, onOpen)
+        SearchBar(palette) { onOpen("search") }
+        TravelNotice(viewModel, palette, onOpen)
+        layout.visible.forEach { card ->
+            key(card) {
+                when (card) {
+                    HomeCard.PRAYER -> NextPrayerCard(day, now, palette, onOpen)
+                    HomeCard.RAMADAN -> com.example.ui.ramadan.RamadanToday(settings, now, palette, onOpen)
+                    HomeCard.WIRD -> WirdCard(viewModel, khatmat, palette, onOpen)
+                    HomeCard.HIFZ -> HifzCardToday(palette, onOpen)
+                    HomeCard.APPOINTMENTS -> AppointmentsToday(viewModel, now, palette, onOpen)
+                    HomeCard.QIYAM -> if (night != null) QiyamToday(night, now, palette, onOpen)
+                    HomeCard.SHORTCUTS -> Shortcuts(layout.shortcuts, palette, onOpen)
+                    HomeCard.AYAH -> if (ready) AyahOfTheDay(viewModel, palette, onOpen)
+                }
+            }
+        }
+        BigAction("رتّب الصفحة دي", palette, Modifier.fillMaxWidth().testTag("today_edit"), filled = false) { onOpen("home") }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Looks like a search box, and opens the search of the whole app. */
+@Composable
+private fun SearchBar(palette: NoorPalette, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(palette.card).border(1.dp, palette.accent.copy(alpha = 0.2f), shape)
+            .clickable(onClick = onClick).testTag("today_search").padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.Search, contentDescription = null, tint = palette.accent)
+        Text("دوّر على آية أو سورة أو شيخ أو ميزة", color = palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp))
+    }
+}
+
+/** Prayer times follow the saved city, so say so when the phone is somewhere else. */
+@Composable
+private fun TravelNotice(viewModel: NoorMainViewModel, palette: NoorPalette, onOpen: (String) -> Unit) {
+    LaunchedEffect(Unit) { viewModel.checkTravel() }
+    val away by viewModel.travel.collectAsState()
+    val t = away ?: return
+    Panel(palette, Modifier.testTag("travel_notice"), highlighted = true) {
+        Title("✈️ شكلك مسافر", palette)
+        Text(
+            (if (t.km != null) "انت على بُعد ${ar(t.km)} كم من ${t.city}" else "توقيت موبايلك مختلف عن توقيت ${t.city}") + "، والمواقيت لسه محسوبة عليها.",
+            color = palette.text, modifier = Modifier.padding(vertical = 6.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigAction("حدّث مكاني", palette, Modifier.weight(1f).testTag("travel_update")) { if (t.km != null) viewModel.updateDeviceLocationFromGps() else onOpen("PRAYER_ADHKAR") }
+            BigAction("خلّيها زي ما هي", palette, Modifier.weight(1f), filled = false) { viewModel.keepCity() }
+        }
     }
 }
 
@@ -282,9 +332,10 @@ private fun QiyamToday(night: NightTimes, now: Long, palette: NoorPalette, onOpe
 }
 
 @Composable
-private fun Shortcuts(palette: NoorPalette, onOpen: (String) -> Unit) {
+private fun Shortcuts(keys: List<String>, palette: NoorPalette, onOpen: (String) -> Unit) {
+    val items = keys.mapNotNull { k -> Hub.items.firstOrNull { it.key == k } }.map { Triple(it.key, it.glyph, it.title) } + Triple("hub", "🧩", "كل المميزات")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(Triple("cinema", "🎞️", "سينمائي"), Triple("studio", "🎬", "فيديو"), Triple("shazam", "🎙️", "ما الآية؟"), Triple("hub", "🧩", "كل المميزات")).forEach { (key, glyph, label) ->
+        items.forEach { (key, glyph, label) ->
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(palette.card)
                     .border(1.dp, palette.accent.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
@@ -292,7 +343,7 @@ private fun Shortcuts(palette: NoorPalette, onOpen: (String) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(glyph, fontSize = 22.sp)
-                Text(label, color = palette.text, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                Text(label, color = palette.text, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, minLines = 2, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }

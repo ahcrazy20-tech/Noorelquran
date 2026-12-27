@@ -238,7 +238,8 @@ fun FullPlayerSheet(viewModel: NoorMainViewModel, onDismiss: () -> Unit, onOpenM
                 Column(Modifier.weight(1f)) {
                     Text("تلاوة متصلة من غير تقطيع", color = palette.text, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        if (reciter.qdcId != null) "بيشغّل تسجيل السورة كامل زي ما الشيخ قرأها، مع متابعة الآية والكلمة"
+                        if (reciter.timesWords) "بيشغّل تسجيل السورة كامل زي ما الشيخ قرأها، مع متابعة الآية والكلمة"
+                        else if (reciter.qdcId != null) "بيشغّل تسجيل السورة كامل، مع متابعة الآية"
                         else "القارئ ده متاح آية بآية بس. اختار قارئ تاني للتلاوة المتصلة",
                         color = palette.textSecondary, style = MaterialTheme.typography.bodySmall
                     )

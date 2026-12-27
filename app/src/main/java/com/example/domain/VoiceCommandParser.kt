@@ -60,7 +60,7 @@ class VoiceCommandParser(
         fun has(vararg words: String) = words.any { t.contains(it) }
 
         val surah = findSurah(t)
-        val reciter = reciterKeys.firstOrNull { (key, _) -> if (key.contains(' ')) t.contains(key) else t.contains(" $key ") || compact.contains(key) && key.length >= 8 }?.second
+        val reciter = com.example.data.local.Reciters.namedIn(raw) ?: reciterKeys.firstOrNull { (key, _) -> if (key.contains(' ')) t.contains(key) else t.contains(" $key ") || compact.contains(key) && key.length >= 8 }?.second
 
         // Playback control first (short phrases).
         if (has("وقف التلاوه", "اوقف التلاوه", "اقفل الصوت", "ستوب", "اسكت") && surah == null) return VoiceCommand.Stop

@@ -60,6 +60,7 @@ import com.example.ui.components.NoorCard
 import com.example.ui.components.Pill
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.arabicNumber
+import com.example.ui.components.reciterRows
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.LocalNoorPalette
 import com.example.ui.theme.NoorPalette
@@ -83,26 +84,39 @@ fun RecitersAndDownloadsScreen(viewModel: NoorMainViewModel) {
     val reciterDownloads = downloads.filter { it.reciterId == selected.id }.associateBy { it.surahNumber }
     val totalBytes = downloads.sumOf { it.fileSizeBytes }
     val normalizedQuery = ArabicText.normalize(query)
-    val surahs = QuranStaticCatalog.allSurahs.filter {
+    val surahs = QuranStaticCatalog.allSurahs.filter { selected.has(it.number) }.filter {
         query.isBlank() || ArabicText.normalize(it.nameArabic).contains(normalizedQuery) || it.number.toString() == query.trim()
     }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val favouriteStore = remember { com.example.data.prefs.FavouriteReciters.get(context) }
+    val favourites by favouriteStore.ids.collectAsState()
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var reciterQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(palette.background),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item { ReciterCard(reciter = selected, selected = true, palette = palette) { tab = 1 } }
         item {
-            SectionHeader(
-                title = "اختر القارئ",
-                subtitle = "التلاوة تتبع الآية الحالية وتعمل في الخلفية مع التحكم من الإشعار",
-                icon = Icons.Default.Headphones
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("السور", "القراء", "السرعة والتكرار").forEachIndexed { i, label ->
+                    com.example.ui.daily.Choice(label, tab == i, palette, Modifier.weight(1f).testTag("reciters_tab_$i")) { tab = i }
+                }
+            }
+        }
+        if (tab == 1) {
+            item { com.example.ui.components.ReciterSearch(reciterQuery, palette) { reciterQuery = it } }
+            reciterRows(
+                reciterQuery, selected.id, favourites, palette,
+                onStar = { favouriteStore.toggle(it.id) },
+                onListen = { r -> viewModel.playSurahWith(r.id, r.surahs?.min() ?: 1) },
+                onPick = { viewModel.selectReciter(it); tab = 0 }
             )
         }
-        items(QuranStaticCatalog.worldReciters, key = { it.id }) { reciter ->
-            ReciterCard(reciter = reciter, selected = reciter.id == selected.id, palette = palette) { viewModel.selectReciter(reciter) }
-        }
-
+        if (tab == 2) {
         item {
             NoorCard {
                 Text("سرعة التلاوة", style = MaterialTheme.typography.titleSmall, color = palette.text)
@@ -151,7 +165,9 @@ fun RecitersAndDownloadsScreen(viewModel: NoorMainViewModel) {
         }
 
         item { ListeningToolsCard(viewModel, palette) }
+        }
 
+        if (tab == 0) {
         item {
             SectionHeader(
                 title = "السور بصوت ${selected.nameArabic}",
@@ -225,6 +241,7 @@ fun RecitersAndDownloadsScreen(viewModel: NoorMainViewModel) {
                 }
             }
         }
+        }
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
 }
@@ -263,13 +280,13 @@ private fun ReciterCard(reciter: ReciterInfo, selected: Boolean, palette: NoorPa
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(reciter.nameArabic, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = palette.text)
-            Text("${reciter.titleArabic} • ${reciter.country}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            Text(listOf(reciter.titleArabic, reciter.country).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(reciter.style, modifier = Modifier.padding(top = 4.dp))
-                if (reciter.qdcId != null) Pill("تلاوة متصلة + متابعة الكلمة", modifier = Modifier.padding(top = 4.dp), emphasized = true)
+                if (reciter.qdcId != null) Pill(if (reciter.timesWords) "تلاوة متصلة + متابعة الكلمة" else "تلاوة متصلة + متابعة الآية", modifier = Modifier.padding(top = 4.dp), emphasized = true)
             }
         }
-        if (selected) Icon(Icons.Default.CheckCircle, contentDescription = "القارئ المختار", tint = palette.accent)
+        Text("تغيير", color = palette.accent, style = MaterialTheme.typography.labelLarge)
     }
 }
 

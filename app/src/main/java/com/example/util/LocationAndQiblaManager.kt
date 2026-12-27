@@ -1,7 +1,9 @@
 package com.example.util
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -10,6 +12,7 @@ import android.hardware.SensorManager
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
+import androidx.core.content.ContextCompat
 import com.example.data.prefs.SavedPlace
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -42,6 +45,15 @@ data class CameraAim(val headingDegrees: Float, val pitchDegrees: Float, val acc
 class LocationAndQiblaManager(private val context: Context) {
 
     private val fusedClient by lazy { LocationServices.getFusedLocationProviderClient(context) }
+
+    /** Where the phone was last seen, without switching the GPS on; null without permission or a recent fix. */
+    @SuppressLint("MissingPermission")
+    suspend fun lastLocation(): Location? = withContext(Dispatchers.IO) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return@withContext null
+        val loc = withTimeoutOrNull(4000L) { runCatching { fusedClient.lastLocation.await() }.getOrNull() }
+            ?: runCatching { (context.getSystemService(Context.LOCATION_SERVICE) as LocationManager).getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
+        loc?.takeIf { System.currentTimeMillis() - it.time < 6 * 3_600_000L }
+    }
 
     /** Returns the device location, or a failure (never a silent default city). */
     @SuppressLint("MissingPermission")

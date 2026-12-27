@@ -1,0 +1,18 @@
+# Compiled ahead of time when the app is installed: what runs between the tap on the icon and the first page.
+HSPLcom/example/MainActivity;->**(**)**
+HSPLcom/example/MainActivityKt;->**(**)**
+HSPLcom/example/ComposableSingletons$MainActivityKt;->**(**)**
+HSPLcom/example/ui/theme/**;->**(**)**
+HSPLcom/example/ui/components/**;->**(**)**
+HSPLcom/example/ui/daily/**;->**(**)**
+HSPLcom/example/ui/deep/DeepCommonKt;->**(**)**
+HSPLcom/example/ui/viewmodel/NoorMainViewModel;->**(**)**
+HSPLcom/example/data/prefs/**;->**(**)**
+HSPLcom/example/data/quran/**;->**(**)**
+HSPLcom/example/data/khatmah/**;->**(**)**
+HSPLcom/example/daily/**;->**(**)**
+HSPLcom/example/domain/**;->**(**)**
+HSPLcom/example/playback/QuranPlayer;->**(**)**
+Lcom/example/MainActivity;
+Lcom/example/ui/daily/**;
+Lcom/example/ui/viewmodel/**;

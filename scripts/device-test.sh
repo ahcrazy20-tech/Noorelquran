@@ -58,9 +58,9 @@ PY
   sleep 2
 }
 
-for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer ramadan zakat arqibla studio}; do
+for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer ramadan zakat arqibla umrah kids home search studio}; do
   open "$s" 4; shot "$s"; alive "$s"
-  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|studio) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
+  case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|studio) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
 
 echo "== qiyam prayer page =="
@@ -73,6 +73,27 @@ fresh() { adb shell am force-stop $PKG; open today 9; adb shell uiautomator dump
 
 echo "== Ramadan tabs =="
 open ramadan 3; tap "الإمساكية"; shot v1_imsakiyah; tap "الصيام والقضاء"; shot v2_fasts
+
+echo "== umrah counter =="
+open umrah 3; tap "ابدأ العمرة"; shot u1_ihram
+for i in 1 2; do for k in 1 2 3 4 5; do adb shell input swipe 540 1700 540 400 200; done; sleep 1; tap "الخطوة التالية"; done
+sleep 1; shot u2_tawaf
+tap "٠"; tap "١"; shot u3_laps
+# A lap must survive the app being closed.
+adb shell cat /data/data/$PKG/shared_prefs/noor_umrah.xml | tr -d "\n" | grep -q 'name="tawaf" value="2"' && echo "2 laps kept" || { echo "::error::the laps were not saved"; FAIL=1; }
+alive umrah
+
+echo "== kids lesson: the sheikh recites, then waits for the child =="
+open kids 3; tap "يلا نتعلم"; shot k1_lesson; tap "🎤"; sleep 22; shot k2_repeat
+adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /sdcard/w.xml | grep -q "دورك يا بطل" && echo "waiting for the child" || { echo "::error::the lesson did not wait for the child"; FAIL=1; }
+adb shell input keyevent KEYCODE_BACK; sleep 1; alive kids
+
+echo "== one of the new reciters =="
+adb shell am start -W -a android.media.action.MEDIA_PLAY_FROM_SEARCH -n $PKG/com.example.MainActivity --es query "'سورة الملك بصوت أحمد نعينع'" | grep -E 'Error|Status'
+sleep 15; open mushaf 3; shot r1_new_reciter
+R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"
+echo "$R" | grep -q PLAYING && echo "$R" | grep -q "نعينع" || { echo "::error::the new reciter is not playing"; FAIL=1; }
+adb shell input keyevent KEYCODE_MEDIA_STOP; sleep 1
 
 echo "== a video of the ayat =="
 which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1

@@ -33,8 +33,13 @@ data class ReciterInfo(
     /** Per-ayah files; empty for reciters that only have full-surah recordings. */
     val ayahAudioBaseUrl: String,
     /** Quran.com audio id: full-surah recording with ayah and word timings (continuous playback). */
-    val qdcId: Int? = null
+    val qdcId: Int? = null,
+    /** The surahs that were recorded, or null when all of them were. */
+    val surahs: Set<Int>? = null
 ) {
+    fun has(surah: Int): Boolean = surahs == null || surah in surahs
+    /** Timed word by word, not only ayah by ayah. */
+    val timesWords: Boolean get() = qdcId != null && qdcId < com.example.data.remote.RecitationTimings.MP3QURAN
     val hasAyahFiles: Boolean get() = ayahAudioBaseUrl.isNotBlank()
 }
 

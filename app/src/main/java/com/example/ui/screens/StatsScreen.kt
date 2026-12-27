@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,24 +30,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.daily.HifzPlanStore
+import com.example.daily.QiyamLog
+import com.example.daily.SalahLog
+import com.example.data.khatmah.epochDayOf
 import com.example.data.stats.Badge
+import com.example.data.stats.WorshipStats
+import com.example.ramadan.FastLog
 import com.example.ui.components.NoorCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.arabicNumber
+import com.example.ui.daily.Ring
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.LocalNoorPalette
 import com.example.ui.theme.NoorPalette
 import com.example.ui.viewmodel.NoorMainViewModel
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -54,6 +65,9 @@ fun StatsScreen(viewModel: NoorMainViewModel) {
     val palette = LocalNoorPalette.current
     val stats by viewModel.stats.collectAsState()
     LaunchedEffect(Unit) { viewModel.refreshStats() }
+    val worship = rememberWorship()
+
+    val badges = stats.badges + worship.badges
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(palette.background),
@@ -83,6 +97,8 @@ fun StatsScreen(viewModel: NoorMainViewModel) {
                 }
             }
         }
+
+        item { WorshipCard(worship, palette) }
 
         item {
             NoorCard {
@@ -148,13 +164,64 @@ fun StatsScreen(viewModel: NoorMainViewModel) {
             }
         }
 
-        item { SectionHeader(title = "إنجازاتي", subtitle = "${arabicNumber(stats.badges.count { it.earned })} من ${arabicNumber(stats.badges.size)}", icon = Icons.Default.Star) }
+        item { SectionHeader(title = "إنجازاتي", subtitle = "${arabicNumber(badges.count { it.earned })} من ${arabicNumber(badges.size)}", icon = Icons.Default.Star) }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2) {
-                stats.badges.forEach { BadgeCard(it, palette, Modifier.weight(1f)) }
+                badges.forEach { BadgeCard(it, palette, Modifier.weight(1f)) }
             }
         }
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun rememberWorship(): WorshipStats {
+    val context = LocalContext.current
+    val salah by remember { SalahLog.get(context) }.state.collectAsState()
+    val fasts by remember { FastLog.get(context) }.state.collectAsState()
+    val qiyam = remember { QiyamLog.get(context) }
+    val nights by qiyam.nights.collectAsState()
+    val hifz by remember { HifzPlanStore.get(context) }.state.collectAsState()
+    return remember(salah, fasts, nights, hifz) {
+        val now = System.currentTimeMillis()
+        WorshipStats.of(salah, fasts, nights, qiyam.streak(now), hifz, epochDayOf(now), QiyamLog.nightOf(now))
+    }
+}
+
+/** The last thirty days of prayer, fasting, night prayer and hifz. */
+@Composable
+private fun WorshipCard(w: WorshipStats, palette: NoorPalette) {
+    NoorCard {
+        SectionHeader(title = "عبادتك في آخر ٣٠ يوم", subtitle = "من اللي سجّلته في التطبيق")
+        Row(horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Ring(w.salahRate, palette, size = 92.dp, stroke = 9.dp) { Text("${arabicNumber((w.salahRate * 100).roundToInt())}٪", color = palette.accent, fontWeight = FontWeight.Bold) }
+                Text("الصلاة", color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Ring(w.jamaahRate, palette, size = 92.dp, stroke = 9.dp, color = palette.highlight) { Text("${arabicNumber((w.jamaahRate * 100).roundToInt())}٪", color = palette.highlight, fontWeight = FontWeight.Bold) }
+                Text("منها جماعة", color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            WeekStat("يوم صيام", w.fasts30, palette)
+            WeekStat("ليلة قيام", w.qiyam30, palette)
+            WeekStat("يوم حفظ", w.hifzDays30, palette)
+        }
+        Text("الخمس صلوات كل يوم، آخر ٤ أسابيع", color = palette.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            w.salahDays.forEach { n ->
+                Box(
+                    Modifier.weight(1f).fillMaxHeight(if (n == null) 0.06f else 0.12f + 0.88f * n / 5f).clip(RoundedCornerShape(3.dp))
+                        .background(if (n == null) palette.textSecondary.copy(alpha = 0.25f) else if (n == 5) palette.highlight else palette.accent.copy(alpha = 0.6f))
+                )
+            }
+        }
+        val streaks = listOfNotNull(
+            w.salahStreak.takeIf { it > 1 }?.let { "الصلاة ${arabicNumber(it)} يوم" }, w.qiyamStreak.takeIf { it > 1 }?.let { "القيام ${arabicNumber(it)} ليلة" }, w.hifzStreak.takeIf { it > 1 }?.let { "الحفظ ${arabicNumber(it)} يوم" }
+        )
+        if (streaks.isNotEmpty()) Text("🔥 من غير انقطاع: " + streaks.joinToString(" • "), color = palette.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
+        if (w.qiyamAyat30 > 0) Text("قرأت في القيام ${arabicNumber(w.qiyamAyat30)} آية", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

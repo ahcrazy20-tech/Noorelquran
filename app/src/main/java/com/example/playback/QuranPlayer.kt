@@ -312,8 +312,9 @@ class QuranPlayer private constructor(private val appContext: Context) {
         _nowPlaying.value = NowPlaying(items[start].surah, items[start].ayah)
         _nowWord.value = null
         prepareJob?.cancel()
-        val useContinuous = !forceAyahFiles && _continuous.value && items.all { it.qdcId != null }
         val canUseFiles = items.all { it.url.isNotBlank() || it.localFile?.exists() == true }
+        // Most reciters only have whole surahs: those are played even when the user prefers ayah files.
+        val useContinuous = !forceAyahFiles && (_continuous.value || !canUseFiles) && items.all { it.qdcId != null }
         if (!useContinuous) {
             if (!canUseFiles) {
                 _errors.value = "التلاوة دي محتاجة إنترنت أول مرة أو تحميل السورة"

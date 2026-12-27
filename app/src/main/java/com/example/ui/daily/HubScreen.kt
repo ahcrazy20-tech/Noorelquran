@@ -60,9 +60,11 @@ object Hub {
         HubItem("appointments", "🗓️", "مواعيد السور", "الكهف كل جمعة، والملك قبل النوم", HubGroup.DAILY, "تذكير كهف ملك بقرة جمعة تنبيه"),
         HubItem("khatmat", "📖", "ختماتي", "ورد كل يوم لحد الختمة", HubGroup.DAILY, "ختمة ورد قراءة خطة"),
         HubItem("briefing", "🌅", "النشرة الصباحية", "صلاتك ووردك وآية اليوم بالصوت", HubGroup.DAILY, "صباح نشرة ملخص"),
+        HubItem("umrah", "🕋", "رفيق العمرة", "خطوة بخطوة، وعدّاد الطواف والسعي", HubGroup.DAILY, "حج مناسك احرام طواف سعي زمزم مكة تلبية ميقات"),
         HubItem("khushu", "🤲", "وضع الخشوع", "يوقف الإزعاج ويدفّي الإضاءة", HubGroup.DAILY, "صامت تركيز عدم الازعاج"),
 
         HubItem("hifzplan", "🎯", "خطة الحفظ", "جديد ومراجعة قريبة وبعيدة كل يوم", HubGroup.HIFZ, "حفظ مراجعة ورد تحفيظ جزء عم"),
+        HubItem("kids", "🧒", "ركن الأطفال", "قصار السور يكرّرها ورا الشيخ", HubGroup.HIFZ, "طفل اولاد تعليم معلم جزء عم صغار نجوم"),
         HubItem("review", "🧠", "المراجعة الذكية", "اختبر نفسك كلمة بكلمة", HubGroup.HIFZ, "ضعف اختبار نسيان خريطة"),
         HubItem("mutashabihat", "🔀", "المتشابهات", "الآيات اللي بتتلخبط في بعض", HubGroup.HIFZ, "متشابه تشابه لخبطة"),
 
@@ -86,7 +88,8 @@ object Hub {
         HubItem("zakat", "🪙", "حاسبة الزكاة", "زكاة المال والذهب والفطر", HubGroup.TOOLS, "نصاب فلوس صدقة فطر"),
         HubItem("camera", "📷", "المصحف بالكاميرا", "صوّر الصفحة وافتح مكانها", HubGroup.TOOLS, "صورة تصوير"),
         HubItem("a11y", "♿", "القارئ الميسّر", "خط كبير وتباين عالي", HubGroup.TOOLS, "مكفوفين كبار السن نظر"),
-        HubItem("stats", "🏅", "إنجازاتي", "أيامك المتواصلة وإحصائياتك", HubGroup.TOOLS, "احصائيات سلسلة"),
+        HubItem("stats", "🏅", "إنجازاتي", "الصلاة والصيام والقيام والقراءة", HubGroup.TOOLS, "احصائيات سلسلة تقرير"),
+        HubItem("home", "🧩", "ترتيب صفحة اليوم", "اختار الكروت والاختصارات", HubGroup.TOOLS, "تخصيص رئيسية اخفاء اختصارات"),
         HubItem("backup", "💾", "النسخ الاحتياطي", "احفظ بياناتك وارجعلها", HubGroup.TOOLS, "استرجاع نقل موبايل جديد"),
         HubItem("settings", "⚙️", "الإعدادات", "المظهر والتنبيهات والذكاء الاصطناعي", HubGroup.TOOLS, "ثيم لون خط صوت اذان تنبيهات اشعارات صلاة على النبي ودجت")
     )
@@ -124,10 +127,11 @@ fun HubScreen(khushuOn: Boolean, onOpen: (String) -> Unit) {
                 Grid(found.filter { it.group == group }, khushuOn, palette, onOpen)
             }
         } else if (found.isEmpty()) {
-            Label("مفيش حاجة بالاسم ده. جرّب كلمة تانية.", palette, Modifier.padding(16.dp))
+            Label("مفيش ميزة بالاسم ده.", palette, Modifier.padding(16.dp))
         } else {
             Grid(found, khushuOn, palette, onOpen)
         }
+        com.example.ui.deep.BigAction("دوّر في الآيات والسور والقراء كمان", palette, Modifier.fillMaxWidth().testTag("hub_global"), filled = false) { onOpen("search") }
         Spacer(Modifier.height(12.dp))
     }
 }

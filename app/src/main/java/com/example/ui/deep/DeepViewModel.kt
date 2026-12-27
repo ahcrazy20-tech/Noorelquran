@@ -321,7 +321,7 @@ class DeepViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------------ reciter comparison
 
-    val comparableReciters: List<ReciterInfo> = QuranStaticCatalog.worldReciters.filter { it.qdcId != null }
+    val comparableReciters: List<ReciterInfo> = QuranStaticCatalog.worldReciters.filter { it.timesWords }
 
     data class CompareSide(
         val reciter: ReciterInfo,

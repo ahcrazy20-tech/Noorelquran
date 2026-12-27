@@ -90,6 +90,11 @@ object RecitationTimings {
     private const val QDC = "https://api.qurancdn.com/api/qdc/audio/reciters/%d/audio_files?chapter=%d&segments=true"
     private const val V4 = "https://api.quran.com/api/v4/chapter_recitations/%d/%d?segments=true"
 
+    private const val MP3 = "https://www.mp3quran.net/api/v3/ayat_timing?surah=%d&read=%d"
+
+    /** Ids above this are recordings of mp3quran.net: this number plus the id of its "read". */
+    const val MP3QURAN = 1_000_000
+
     private val memory = object : LinkedHashMap<String, SurahTimings>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SurahTimings>?) = size > 12
     }
@@ -118,7 +123,8 @@ object RecitationTimings {
     /** Timings for [surah], downloading them once if needed. Null when offline and not cached. */
     suspend fun get(context: Context, qdcId: Int, surah: Int): SurahTimings? = withContext(Dispatchers.IO) {
         cached(context, qdcId, surah)?.let { return@withContext it }
-        val body = fetch(QDC.format(qdcId, surah)) ?: fetch(V4.format(qdcId, surah)) ?: return@withContext null
+        if (qdcId > MP3QURAN) return@withContext mp3quran(context, qdcId, surah)
+        val body = fetch(QDC.format(java.util.Locale.US, qdcId, surah)) ?: fetch(V4.format(java.util.Locale.US, qdcId, surah)) ?: return@withContext null
         val parsed = runCatching { parse(qdcId, surah, body) }.getOrNull() ?: return@withContext null
         runCatching {
             val f = file(context, qdcId, surah)
@@ -127,6 +133,33 @@ object RecitationTimings {
         }
         synchronized(memory) { memory["$qdcId:$surah"] = parsed }
         parsed
+    }
+
+    /** Recordings of mp3quran.net: every ayah is timed, the words are not. Kept in the same shape as the others. */
+    private fun mp3quran(context: Context, id: Int, surah: Int): SurahTimings? {
+        val read = id - MP3QURAN
+        val folder = com.example.data.local.Reciters.folderOf(read) ?: return null
+        val body = fetch(MP3.format(java.util.Locale.US, surah, read)) ?: return null
+        val json = runCatching { fromMp3quran(body, surah, folder + "/" + surah.toString().padStart(3, '0') + ".mp3") }.getOrNull() ?: return null
+        val parsed = runCatching { parse(id, surah, json) }.getOrNull() ?: return null
+        runCatching { file(context, id, surah).apply { parentFile?.mkdirs() }.writeText(json) }
+        synchronized(memory) { memory["$id:$surah"] = parsed }
+        return parsed
+    }
+
+    /** Null when an ayah is missing or out of order: such times would light the wrong ayah. */
+    internal fun fromMp3quran(body: String, surah: Int, url: String): String? {
+        val rows = JSONArray(body)
+        val ayat = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optInt("ayah") > 0 }
+        val count = com.example.data.local.QuranStaticCatalog.allSurahs[surah - 1].ayahCount
+        if (ayat.size != count) return null
+        ayat.forEachIndexed { i, a ->
+            if (a.optInt("ayah") != i + 1 || a.optLong("end_time") <= a.optLong("start_time")) return null
+            if (i > 0 && a.optLong("start_time") < ayat[i - 1].optLong("start_time")) return null
+        }
+        val verses = JSONArray()
+        ayat.forEach { verses.put(JSONObject().put("verse_key", "$surah:${it.optInt("ayah")}").put("timestamp_from", it.optLong("start_time")).put("timestamp_to", it.optLong("end_time"))) }
+        return JSONObject().put("audio_file", JSONObject().put("audio_url", url).put("timestamps", verses)).toString()
     }
 
     private fun fetch(url: String): String? = runCatching {
