@@ -93,7 +93,6 @@ fun CinemaScreen(viewModel: NoorMainViewModel, onClose: () -> Unit) {
     val settings by viewModel.settings.collectAsState()
     val nowPlaying by viewModel.nowPlaying.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
-    val clock by viewModel.playClock.collectAsState()
     val reciter by viewModel.selectedReciter.collectAsState()
     var picked by rememberSaveable { mutableStateOf<Scene?>(null) }
     val byTime = remember { sceneOf(DayPhase.now()) }
@@ -113,38 +112,17 @@ fun CinemaScreen(viewModel: NoorMainViewModel, onClose: () -> Unit) {
         onDispose { view.keepScreenOn = false; bars?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 
-    // The last ayah stays on screen when the recitation ends.
-    var last by remember { mutableStateOf(NowPlaying(settings.lastSurah, settings.lastAyah)) }
-    LaunchedEffect(nowPlaying) { nowPlaying?.let { last = it } }
-    val shown = nowPlaying ?: last
-    val surah by produceState<SurahOnScreen?>(null, shown.surah, reciter.id) {
-        value = null
-        value = withContext(Dispatchers.Default) { surahOnScreen(context, shown.surah, reciter.qdcId) }
-    }
-    val current = surah?.takeIf { it.timeline.surah == shown.surah }
-    val timed = current != null && current.exact && clock?.continuous == true && clock?.durationMs == current.timings.durationMs
-    // The player reports its place a few times a second; in between, time simply goes on.
-    val heard = remember(clock, isPlaying) { System.nanoTime() }
-
-    fun place(): Long {
-        val s = current ?: return 0
-        val c: PlayClock? = clock
-        val v = s.timings.verse(shown.ayah) ?: return s.timeline.startMs
-        if (nowPlaying == null || c == null) return v.fromMs
-        val since = if (isPlaying) ((System.nanoTime() - heard) / 1_000_000 * settings.playbackSpeed).toLong().coerceIn(0, 900) else 0L
-        if (timed) return c.positionMs + since
-        val part = if (c.durationMs > 0 && !c.continuous) (c.positionMs + since) / c.durationMs.toFloat() else 0f
-        return v.fromMs + ((v.toMs - v.fromMs - 1) * part.coerceIn(0f, 1f)).toLong()
-    }
+    val recited = rememberRecited(viewModel)
+    val shown = recited.shown
 
     Box(
         Modifier.fillMaxSize().background(Color.Black).testTag("cinema")
             .clickable(remember { MutableInteractionSource() }, indication = null) { controls = !controls }
     ) {
         SceneView(
-            scene, null, current?.timeline,
-            Caption("سورة ${surahName(shown.surah)}", if (controls) "" else reciter.nameArabic), highlight = timed && reciter.timesWords, Modifier.fillMaxSize()
-        ) { place() }
+            scene, null, recited.timeline,
+            Caption("سورة ${surahName(shown.surah)}", if (controls) "" else reciter.nameArabic), highlight = recited.byWord, Modifier.fillMaxSize()
+        ) { recited.place() }
 
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(18.dp)) {
@@ -182,6 +160,43 @@ fun CinemaScreen(viewModel: NoorMainViewModel, onClose: () -> Unit) {
     }
 }
 
+/** What is being recited, ready to be written word by word. */
+internal class Recited(val shown: NowPlaying, val timeline: AyahTimeline?, /** The recording times its words. */ val byWord: Boolean, /** Where the reciter is now, on the clock of [timeline]. */ val place: () -> Long)
+
+@Composable
+internal fun rememberRecited(viewModel: NoorMainViewModel): Recited {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsState()
+    val nowPlaying by viewModel.nowPlaying.collectAsState()
+    val isPlaying by viewModel.isPlaying.collectAsState()
+    val clock by viewModel.playClock.collectAsState()
+    val reciter by viewModel.selectedReciter.collectAsState()
+    // The last ayah stays on screen when the recitation ends.
+    var last by remember { mutableStateOf(NowPlaying(settings.lastSurah, settings.lastAyah)) }
+    LaunchedEffect(nowPlaying) { nowPlaying?.let { last = it } }
+    val shown = nowPlaying ?: last
+    val surah by produceState<SurahOnScreen?>(null, shown.surah, reciter.id) {
+        value = null
+        value = withContext(Dispatchers.Default) { surahOnScreen(context, shown.surah, reciter.qdcId) }
+    }
+    val current = surah?.takeIf { it.timeline.surah == shown.surah }
+    val timed = current != null && current.exact && clock?.continuous == true && clock?.durationMs == current.timings.durationMs
+    // The player reports its place a few times a second; in between, time simply goes on.
+    val heard = remember(clock, isPlaying) { System.nanoTime() }
+
+    fun place(): Long {
+        val s = current ?: return 0
+        val c: PlayClock? = clock
+        val v = s.timings.verse(shown.ayah) ?: return s.timeline.startMs
+        if (nowPlaying == null || c == null) return v.fromMs
+        val since = if (isPlaying) ((System.nanoTime() - heard) / 1_000_000 * settings.playbackSpeed).toLong().coerceIn(0, 900) else 0L
+        if (timed) return c.positionMs + since
+        val part = if (c.durationMs > 0 && !c.continuous) (c.positionMs + since) / c.durationMs.toFloat() else 0f
+        return v.fromMs + ((v.toMs - v.fromMs - 1) * part.coerceIn(0f, 1f)).toLong()
+    }
+    return Recited(shown, current?.timeline, timed && reciter.timesWords, ::place)
+}
+
 private suspend fun surahOnScreen(context: android.content.Context, surah: Int, qdcId: Int?): SurahOnScreen? {
     val texts = Quran.ayahsOfSurah(context, surah).map { it.text }
     val real = qdcId?.let { RecitationTimings.get(context, it, surah) }
@@ -197,7 +212,7 @@ private suspend fun surahOnScreen(context: android.content.Context, surah: Int, 
 }
 
 @Composable
-private fun RoundButton(icon: ImageVector, label: String, size: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun RoundButton(icon: ImageVector, label: String, size: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(size * 0.5f))
     }

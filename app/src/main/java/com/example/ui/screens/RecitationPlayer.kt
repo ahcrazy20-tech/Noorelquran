@@ -108,7 +108,7 @@ internal fun karaoke(text: String, word: Int, palette: NoorPalette): AnnotatedSt
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun FullPlayerSheet(viewModel: NoorMainViewModel, onDismiss: () -> Unit, onOpenMushaf: () -> Unit, onCinema: () -> Unit = {}) {
+fun FullPlayerSheet(viewModel: NoorMainViewModel, onDismiss: () -> Unit, onOpenMushaf: () -> Unit, onCinema: () -> Unit = {}, onMosque: () -> Unit = {}) {
     val palette = LocalNoorPalette.current
     val nowPlaying by viewModel.nowPlaying.collectAsState()
     val nowWord by viewModel.nowWord.collectAsState()
@@ -214,6 +214,7 @@ fun FullPlayerSheet(viewModel: NoorMainViewModel, onDismiss: () -> Unit, onOpenM
                 TransportButton(Icons.Default.SkipNext, "الآية التالية", palette) { viewModel.skipAyah(1) }
             }
 
+            OutlinedButton(onClick = onMosque, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("🕌 اسمعها جوه المسجد", color = palette.accent) }
             OutlinedButton(onClick = onCinema, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("🌌 الوضع السينمائي", color = palette.accent) }
 
             SheetLabel("سرعة التلاوة", palette)

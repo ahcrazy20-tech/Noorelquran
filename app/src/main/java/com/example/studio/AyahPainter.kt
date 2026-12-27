@@ -71,6 +71,17 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
         star(c, w / 2f, top + layerHeight + 34 * u, slide.ayah, fade)
     }
 
+    /** Changes whenever [draw] would draw something else. */
+    fun look(timeline: AyahTimeline, ms: Long): Int {
+        val i = timeline.indexAt(ms)
+        val slide = timeline.slides[i]
+        val word = if (highlight) slide.wordAt(ms) else slide.words.size
+        val since = if (word in slide.words.indices) ms - slide.words[word].startMs else 1_000L
+        val step = (since * STEPS / GLIDE_MS).coerceIn(0, STEPS.toLong()).toInt()
+        val near = minOf((ms - slide.startMs).coerceAtLeast(0) + 40, if (i == timeline.slides.lastIndex) 1_000L else (slide.endMs - ms).coerceAtLeast(0), FADE_MS.toLong())
+        return ((i * 512 + word + 1) * 8 + step) * 32 + (near * 10 / FADE_MS.toLong()).toInt()
+    }
+
     private fun render(index: Int, slide: Slide, word: Int, step: Int) {
         val key = "$index:${slide.ayah}:$word:$step"
         if (key == layerKey && layer != null) return
