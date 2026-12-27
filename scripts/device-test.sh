@@ -172,6 +172,7 @@ adb logcat -d -s Mushaf:* | grep -q "mushaf bend" || { echo "::error::the sheets
 fi
 [ "$ONLY" = book ] && crashes
 
+if [ -z "$ONLY" ] || [ "$ONLY" = haram ]; then
 echo "== the Haram =="
 way() { adb logcat -d -s Haram:* | grep -c "On the way: $1"; }
 until_() { for i in $(seq 1 "$2"); do [ "$(way "$1")" -ge 1 ] && return; sleep 3; done; echo "::error::never happened in the Haram: $1"; FAIL=1; }
@@ -186,6 +187,7 @@ tap "امشي"; until_ STONE 40; shot g3_stone; sleep 5; shot g4_tawaf; until_ C
 tap "تخطّي"; sleep 3; shot g7_maqam; tap "صلّيت"; sleep 4; shot g8_safa; tap "ابدأ السعي"; sleep 4; shot g9_sai; until_ GREEN 40; shot ga_green; until_ HILL 60; shot gb_marwa
 adb logcat -d -s Haram:* | tail -12; alive haram_walk
 adb shell input keyevent KEYCODE_BACK; sleep 2; alive haram_closed
+fi
 [ "$ONLY" = haram ] && crashes
 
 if [ -z "$ONLY" ] || [ "$ONLY" = live ]; then
