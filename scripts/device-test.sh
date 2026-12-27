@@ -84,7 +84,7 @@ adb shell cat /data/data/$PKG/shared_prefs/noor_settings.xml | grep -q 'hisn.h' 
 alive hisn
 
 echo "== the sky: another hour, the wallpaper, the screen saver =="
-open sky 4; adb shell input swipe 540 1290 200 1290 400; sleep 1; shot n1_sky_later
+open sky 4; adb shell input swipe 540 1516 330 1516 500; sleep 1; shot n1_sky_later
 WP=$PKG/com.example.sky.SkyWallpaper
 adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER --ecn android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT $WP | grep -E 'Error|Starting'
 sleep 6; shot n2_wallpaper_preview
@@ -102,10 +102,12 @@ sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 4; shot n4_home
 adb shell dumpsys wallpaper | grep -m1 SkyWallpaper && echo "the sky is the wallpaper" || echo "::warning::the wallpaper could not be set by the script"
 adb shell settings put secure screensaver_enabled 1; adb shell settings put secure screensaver_components $PKG/com.example.sky.SkyDream
 adb shell settings put secure screensaver_default_component $PKG/com.example.sky.SkyDream
-adb shell cmd dream start-dreaming 2>&1 | head -2; sleep 1; adb shell dumpsys dreams | grep -qi "SkyDream" || adb shell am start -n com.android.systemui/.Somnambulator
-sleep 6; shot n5_dream; adb shell dumpsys dreams | grep -iE 'mCurrentDream|name=|isDreaming' | head -4
+adb shell am start -n com.android.systemui/.Somnambulator | grep -E 'Error|Starting'
+sleep 8; shot n5_dream; adb shell dumpsys dreams | grep -iE 'mCurrentDream|name=|isDreaming' | head -4
+adb shell dumpsys activity services $PKG | grep -q SkyDream && echo "the screen saver runs" || echo "::warning::the screen saver did not start"
 adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell input keyevent KEYCODE_MENU; adb shell wm dismiss-keyguard; sleep 1
-open today 3; alive sky
+adb shell dumpsys activity exit-info $PKG | grep -E "reason|description" | head -4
+fresh; alive sky
 
 echo "== a story of the Quran =="
 open stories 3; adb shell input swipe 540 1700 540 700 300; sleep 1; tap "🌊 موسى"; shot q1_story; tap "▶ اسمع"; sleep 14; shot q2_story_playing
@@ -186,7 +188,7 @@ adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG; open 
 
 echo "== a routine starts by itself, with the app closed =="
 adb shell am force-stop $PKG
-read RH RM < <(adb shell date -d "@$(( $(adb shell date +%s | tr -d '\r') + 150 ))" '+%H %M' | tr -d '\r')
+read RH RM < <(adb shell "date -d @$(( $(adb shell date +%s | tr -d '\r') + 150 )) '+%H %M'" | tr -d '\r')
 python3 - "$RH" "$RM" > /tmp/noor_routines.xml <<'PY'
 import json, sys
 from xml.sax.saxutils import escape
