@@ -35,7 +35,7 @@ open() { adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab "$
 seen() { for i in $(seq 1 "$2"); do adb logcat -d -s "$3:*" | grep -qE "$1" && return; sleep 5; done; echo "::warning::never seen: $1"; }
 
 open today 12; clean; sleep 2
-for s in today mushaf hub hifzplan salah prayer adhkar hisn stories sky khatmat ramadan umrah hajj kids studio reciters stats; do open "$s" 6; shot "$s"; done
+for s in today mushaf hub hifzplan salah prayer adhkar hisn stories sky khatmat ramadan umrah hajj kids studio reciters stats privacy; do open "$s" 6; shot "$s"; done
 
 # The two 3D places are drawn in software here, so give them time.
 open cinema 20; shot cinema; adb shell input keyevent KEYCODE_BACK; sleep 2
