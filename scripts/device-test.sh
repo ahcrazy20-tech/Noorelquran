@@ -102,7 +102,7 @@ sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 4; shot n4_home
 adb shell dumpsys wallpaper | grep -m1 SkyWallpaper && echo "the sky is the wallpaper" || echo "::warning::the wallpaper could not be set by the script"
 adb shell settings put secure screensaver_enabled 1; adb shell settings put secure screensaver_components $PKG/com.example.sky.SkyDream
 adb shell settings put secure screensaver_default_component $PKG/com.example.sky.SkyDream
-adb shell am start -n com.android.systemui/.Somnambulator | grep -E 'Error|Starting'
+adb shell service call dreams 1 # IDreamManager.dream()
 sleep 8; shot n5_dream; adb shell dumpsys dreams | grep -iE 'mCurrentDream|name=|isDreaming' | head -4
 adb shell dumpsys activity services $PKG | grep -q SkyDream && echo "the screen saver runs" || echo "::warning::the screen saver did not start"
 adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell input keyevent KEYCODE_MENU; adb shell wm dismiss-keyguard; sleep 1
@@ -202,7 +202,8 @@ echo "now $(adb shell date '+%H:%M:%S' | tr -d '\r'), the routine is at $RH:$RM"
 ON=; for i in $(seq 1 24); do sleep 10; adb shell dumpsys media_session | grep -A25 "$PKG" | grep -q 'PLAYING' && { ON=1; break; }; done
 R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"; adb shell date '+%H:%M:%S'
 [ -n "$ON" ] && echo "$R" | grep -q "يس" && echo "the routine plays" || { echo "::error::the routine did not start"; FAIL=1; adb logcat -d | grep -iE 'RecitationStart|ForegroundService' | tail -10; }
-if adb shell dumpsys audio | grep AudioHardening | grep -q "$PKG"; then echo "::error::Android silenced the routine"; FAIL=1; fi
+# "would be muted" is only a notice about the stricter rule for apps that target API 37.
+if adb shell dumpsys audio | grep AudioHardening | grep -v "would be" | grep -q "$PKG"; then echo "::error::Android silenced the routine"; FAIL=1; fi
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG; open today 4
 
 echo "== background sound (salawat reminder) =="
@@ -223,7 +224,7 @@ adb shell dumpsys activity services $PKG | grep -E 'ServiceRecord|isForeground' 
 adb logcat -d | grep -iE 'AudioHardening|SalawatReminder|SalawatService|AdhanPlayer|ForegroundServiceStartNotAllowed' | head -20
 adb shell dumpsys audio | grep -E "$UID_" | grep -E 'new player|event:|focus' | tail -12
 adb shell cmd statusbar expand-notifications; sleep 2; shot zz_salawat; adb shell cmd statusbar collapse
-if { adb logcat -d; adb shell dumpsys audio; } | grep -E 'AudioHardening' | grep -q "$PKG"; then echo "::error::Android silenced the salawat reminder"; FAIL=1; fi
+if { adb logcat -d; adb shell dumpsys audio; } | grep -E 'AudioHardening' | grep -v "would be" | grep -q "$PKG"; then echo "::error::Android silenced the salawat reminder"; FAIL=1; fi
 
 echo "== inside Ramadan (20 Feb 2027, before maghrib) =="
 adb shell am force-stop $PKG; adb shell cmd alarm set-time 1803135600000; sleep 2; fresh
