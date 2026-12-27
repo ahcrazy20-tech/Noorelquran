@@ -105,7 +105,7 @@ class NoorSmokeTest {
             openFromHub(key)
         }
         // v7.0 pages.
-        listOf("sky", "routines", "stories", "hajj").forEach { key ->
+        listOf("sky", "routines", "stories", "hajj", "privacy").forEach { key ->
             openFromHub(key)
         }
         // v9.4: the teacher begins with one press and shows today's lesson.

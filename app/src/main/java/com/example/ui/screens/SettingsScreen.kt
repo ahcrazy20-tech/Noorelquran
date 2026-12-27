@@ -230,7 +230,7 @@ fun SettingsScreen(viewModel: NoorMainViewModel) {
         item { AdhanSettingsCard(viewModel, palette) }
         item { SalawatSettingsCard(viewModel, palette) }
         item { LocalAiCard(palette) }
-        item { UpdatesCard(viewModel, palette) }
+        if (!BuildConfig.STORE) item { UpdatesCard(viewModel, palette) }
 
         // ---------- Account ----------
         item {
@@ -287,12 +287,14 @@ fun SettingsScreen(viewModel: NoorMainViewModel) {
                 Text(
                     "نص المصحف: رواية حفص عن عاصم بالرسم العثماني، مدمج كاملاً في التطبيق.\n" +
                         "التفاسير: الميسر، المختصر، السعدي، الجلالين.\n" +
-                        "التلاوات: Islamic Network CDN.\n" +
-                        "الخطوط: Amiri و Amiri Quran و Cairo برخصة SIL Open Font License.",
+                        "التلاوات: Islamic Network و mp3quran.net و Quran.com.",
                     color = palette.textSecondary,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 4.dp)
                 )
+                OutlinedButton(onClick = { viewModel.navigate("privacy") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text("الخصوصية والمصادر والرخص", color = palette.accent)
+                }
                 Text(
                     "صدقة جارية — لا تنسونا من صالح دعائكم",
                     fontFamily = AmiriFontFamily,

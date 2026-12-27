@@ -2,4 +2,6 @@
 <full-backup-content>
     <!-- The on-device AI model is ~1.6 GB and can be downloaded again. -->
     <exclude domain="file" path="models/" />
+    <!-- The user's own AI keys are not uploaded with a backup. -->
+    <exclude domain="sharedpref" path="noor_ai.xml" />
 </full-backup-content>

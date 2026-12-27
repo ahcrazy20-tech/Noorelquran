@@ -83,7 +83,7 @@ private val OVERLAYS = setOf(
     "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments",
     "studio", "ramadan", "zakat", "arqibla",
     "umrah", "kids", "search", "home", "hisn",
-    "sky", "routines", "stories", "hajj", "teacher"
+    "sky", "routines", "stories", "hajj", "teacher", "privacy"
 )
 
 private val OVERLAY_TITLES = mapOf(
@@ -123,6 +123,7 @@ private val OVERLAY_TITLES = mapOf(
     "hisn" to "حصن المسلم",
     "sky" to "سماء الصلاة",
     "routines" to "روتيني",
+    "privacy" to "الخصوصية والمصادر",
     "stories" to "قصص القرآن",
     "hajj" to "رفيق الحج",
     "teacher" to "معلّمي"
@@ -596,6 +597,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     currentGlobal = viewModel.verse(appSettings.lastSurah, appSettings.lastAyah)?.globalNumber ?: 0,
                     onOpenAyah = { s, a -> viewModel.openAyah(s, a); go(NoorDestination.MUSHAF.name) }
                 )
+                "privacy" -> com.example.ui.legal.PrivacyScreen()
                 "a11y" -> com.example.ui.deep.AccessibleReaderScreen(viewModel, deep)
                 NoorDestination.MUSHAF.name -> if (deepSettings.accessibleMode) com.example.ui.deep.AccessibleReaderScreen(viewModel, deep) else MushafScreen(
                     viewModel = viewModel,
