@@ -109,6 +109,8 @@ float open_(vec3 p, vec3 n) {
 
 struct Look { vec3 color; float mirror; float gloss; vec3 glow; };
 
+bool mirrored = false;   // the ayat are never drawn in the reflection on the floor
+
 vec3 thread(float k) { return mix(vec3(.50, .31, .09), vec3(1.0, .74, .32), k); }
 
 Look cloth(vec3 p, vec3 n, float foot) {
@@ -131,7 +133,7 @@ Look cloth(vec3 p, vec3 n, float foot) {
     if (by > -.12 && by < 1.12) {
         float row = door ? 0.0 : hj ? 1.0 : back ? 2.0 : 3.0;
         vec2 t = vec2(u / half_ * .5 + .5, (row + 1.0 - clamp(by, 0.0, 1.0)) / 8.0);
-        float g = by > 0.0 && by < 1.0 ? textureLod(uCloth, t, log2(max(foot / (2.0 * half_) * 2048.0, 1.0))).r : 0.0;
+        float g = !mirrored && by > 0.0 && by < 1.0 ? textureLod(uCloth, t, log2(max(foot / (2.0 * half_) * 2048.0, 1.0))).r : 0.0;
         g = max(g, max(line(by + .04, .03, foot), line(by - 1.04, .03, foot)));
         s.color = mix(s.color, thread(.55 + .45 * noise(vec2(u * 60.0, y * 14.0))), g); s.gloss = mix(s.gloss, .9, g);
     }
@@ -145,7 +147,7 @@ Look cloth(vec3 p, vec3 n, float foot) {
         float in_ = max(b.x, b.y);
         if (in_ < 0.0) {
             vec2 t = vec2(q.x / 3.44 + .5, 1.0 - (q.y - 2.1) / 6.1 * .5);
-            g = textureLod(uCloth, t, log2(max(foot / 3.44 * 2048.0, 1.0))).r;
+            g = mirrored ? 0.0 : textureLod(uCloth, t, log2(max(foot / 3.44 * 2048.0, 1.0))).r;
             g = max(g, max(line(in_ + .05, .035, foot), line(in_ + .42, .02, foot)));
             s.color = vec3(.014, .013, .012);
         }
@@ -290,7 +292,7 @@ vec3 look(vec3 o, vec3 d) {
         vec3 m, r = reflect(d, n), q; int k;
         if (id == FLOOR) { r.xz += (vec2(noise(p.xz * 7.0), noise(p.zx * 7.0 + 5.0)) - .5) * .012; }
         float h = trace(p + n * .01, r, false, m, k);
-        vec3 z = sky(r);
+        vec3 z = sky(r); mirrored = true;
         if (k != SKY) { q = p + r * h; z = shade(k, q, m, r, material(k, q, m, r, (t + h) * uPixel * 2.5)); }
         c = mix(c, z * (s.color.r - s.color.b > .2 ? s.color * 1.4 : vec3(1.0)), f);
     }
