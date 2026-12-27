@@ -1232,6 +1232,9 @@ private fun AyahActionSheet(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = { onDismiss(); viewModel.makeVideo(ref.surah, ref.ayah) }, modifier = Modifier.fillMaxWidth()) {
+                Text("🎬 اعمل فيديو بالآية والتلاوة", color = palette.accent)
+            }
             OutlinedButton(onClick = { onAskAi(surahName) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))

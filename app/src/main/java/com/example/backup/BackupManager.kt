@@ -332,7 +332,8 @@ class BackupManager private constructor(private val context: Context) {
             "noor_settings", "noor_khatmat", "noor_khatmah_track", "noor_stats", "noor_highlights", "noor_hifz",
             "noor_alerts", "noor_player", "noor_word_meanings", "noor_journal", "noor_playlists", "noor_library",
             "noor_deep", "noor_weak_words", "noor_confusions",
-            "noor_daily", "noor_salah", "noor_hifz_plan", "noor_qiyam"
+            "noor_daily", "noor_salah", "noor_hifz_plan", "noor_qiyam",
+            "noor_fasting", "noor_ramadan", "noor_zakat"
         )
         @Volatile private var instance: BackupManager? = null
         fun get(context: Context): BackupManager = instance ?: synchronized(this) {

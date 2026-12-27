@@ -72,6 +72,7 @@ fun TodayScreen(viewModel: NoorMainViewModel, onOpen: (String) -> Unit) {
 
     DailyPage(palette) {
         NextPrayerCard(day, now, palette, onOpen)
+        com.example.ui.ramadan.RamadanToday(settings, now, palette, onOpen)
         WirdCard(viewModel, khatmat, palette, onOpen)
         HifzCardToday(palette, onOpen)
         AppointmentsToday(viewModel, now, palette, onOpen)
@@ -283,7 +284,7 @@ private fun QiyamToday(night: NightTimes, now: Long, palette: NoorPalette, onOpe
 @Composable
 private fun Shortcuts(palette: NoorPalette, onOpen: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(Triple("reciters", "🎧", "القراء"), Triple("audio", "📻", "الإذاعات"), Triple("shazam", "🎙️", "ما الآية؟"), Triple("hub", "🧩", "كل المميزات")).forEach { (key, glyph, label) ->
+        listOf(Triple("cinema", "🎞️", "سينمائي"), Triple("studio", "🎬", "فيديو"), Triple("shazam", "🎙️", "ما الآية؟"), Triple("hub", "🧩", "كل المميزات")).forEach { (key, glyph, label) ->
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(palette.card)
                     .border(1.dp, palette.accent.copy(alpha = 0.16f), RoundedCornerShape(16.dp))

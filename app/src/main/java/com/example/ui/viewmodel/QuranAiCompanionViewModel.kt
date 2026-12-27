@@ -33,8 +33,13 @@ data class AiChatMessage(
     /** Numbered sources the answer was grounded in (ayat, tafsir, asbab, hadith). */
     val sources: List<com.example.deep.AiSource> = emptyList(),
     /** Quotes in the answer that are not in the mushaf text. */
-    val unverified: List<String> = emptyList()
+    val unverified: List<String> = emptyList(),
+    /** What the assistant offers to do; nothing is changed until the user agrees. */
+    val actions: List<com.example.agent.AgentAction> = emptyList(),
+    val actionsState: ActionsState = ActionsState.WAITING
 )
+
+enum class ActionsState { WAITING, DONE, DECLINED }
 
 data class StructuredAyahInsight(
     val ayahReference: String,
@@ -82,7 +87,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
     private val welcome = AiChatMessage(
         id = "welcome",
         isUser = false,
-        text = "السلام عليكم ورحمة الله وبركاته! أنا رفيقك القرآني في **نور المرتل**.\n\nاسألني عن:\n• **تفسير وتدبر** أي آية أو سورة.\n• **أحكام التجويد** وكيفية النطق.\n• **خطة حفظ ومراجعة** تناسب وقتك.\n• **البحث الموضوعي** عن آيات الصبر والرزق والسكينة وغيرها."
+        text = "السلام عليكم ورحمة الله وبركاته! أنا رفيقك القرآني في **نور المرتل**.\n\nاسألني عن:\n• **تفسير وتدبر** أي آية أو سورة.\n• **أحكام التجويد** وكيفية النطق.\n• **نفّذ عني**: «سجّل إني صليت العصر جماعة»، «صحيني للقيام»، «فاضلي إيه النهارده».\n• **البحث الموضوعي** عن آيات الصبر والرزق والسكينة وغيرها."
     )
 
     private val _messages = MutableStateFlow(listOf(welcome))
@@ -103,6 +108,35 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
 
     private val _isCheckingKey = MutableStateFlow(false)
     val isCheckingKey: StateFlow<Boolean> = _isCheckingKey.asStateFlow()
+
+    /** Opens pages and plays recitations for the assistant. */
+    var agentHost: com.example.agent.AgentHost? = null
+
+    private val agentPrefs = application.getSharedPreferences("noor_agent", android.content.Context.MODE_PRIVATE)
+    private val _knowsMyDay = MutableStateFlow(agentPrefs.getBoolean("knows_day", false))
+    /** Off until the user turns it on: his prayers, wird and fasts are then sent with each question. */
+    val knowsMyDay: StateFlow<Boolean> = _knowsMyDay.asStateFlow()
+    fun setKnowsMyDay(on: Boolean) { _knowsMyDay.value = on; agentPrefs.edit().putBoolean("knows_day", on).apply() }
+
+    fun confirmActions(messageId: String) {
+        val m = _messages.value.firstOrNull { it.id == messageId && it.actionsState == ActionsState.WAITING } ?: return
+        updateMessage(messageId) { it.copy(actionsState = ActionsState.DONE) }
+        m.actions.filter { it.needsYes }.forEach { com.example.agent.AgentExecutor.run(getApplication(), it, agentHost) }
+    }
+
+    fun declineActions(messageId: String) = updateMessage(messageId) { it.copy(actionsState = ActionsState.DECLINED) }
+
+    /** Shows the actions; the ones that change nothing are done at once. */
+    private fun offer(messageId: String, actions: List<com.example.agent.AgentAction>) {
+        val waits = actions.any { it.needsYes }
+        updateMessage(messageId) {
+            it.copy(
+                text = it.text.ifBlank { if (waits) "أعمل كده؟" else "تمام 👍" }, isStreaming = false, actions = actions,
+                actionsState = if (waits) ActionsState.WAITING else ActionsState.DONE
+            )
+        }
+        actions.filter { !it.needsYes }.forEach { com.example.agent.AgentExecutor.run(getApplication(), it, agentHost) }
+    }
 
     private var chatJob: Job? = null
     private var insightJob: Job? = null
@@ -207,6 +241,19 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
         val assistantId = "a_$now"
         _messages.value = _messages.value + AiChatMessage("u_$now", true, cleanPrompt) +
             AiChatMessage(assistantId, false, "", isStreaming = true, modelLabel = "بيدوّر في المصادر…")
+
+        // Everyday requests and "what is left today" are answered on the phone, without a model.
+        val ramadan = com.example.ramadan.RamadanCalendar.info(com.example.data.prefs.NoorPreferences.get(getApplication()).current).inside
+        val asked = com.example.agent.AgentParser.parse(cleanPrompt, ramadan)
+        if (asked.isNotEmpty()) {
+            updateMessage(assistantId) { it.copy(modelLabel = "على موبايلك • من غير إنترنت") }
+            offer(assistantId, asked)
+            return
+        }
+        if (com.example.agent.DayBrief.isAsked(cleanPrompt)) {
+            updateMessage(assistantId) { it.copy(text = com.example.agent.DayBrief.text(getApplication()), isStreaming = false, modelLabel = "من بياناتك على موبايلك") }
+            return
+        }
         _isGeneratingChat.value = true
 
         chatJob = viewModelScope.launch {
@@ -240,6 +287,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
             updateMessage(assistantId) { it.copy(sources = sources) }
             val promptForModel = buildString {
                 if (sourcesBlock.isNotBlank()) append(sourcesBlock).append("\n\n")
+                if (_knowsMyDay.value) append("يوم المستخدم (من سجلاته، للاستعانة به عند الحاجة فقط):\n").append(com.example.agent.DayBrief.text(getApplication())).append("\n\n")
                 if (!readingContext.isNullOrBlank()) append("سياق القراءة الحالية:\n").append(readingContext).append("\n\nسؤالي: ").append(cleanPrompt)
                 else append("سؤالي: ").append(cleanPrompt)
             }
@@ -262,7 +310,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
         promptForModel: String
     ) {
         val grounded = promptForModel.startsWith("المصادر")
-        val sys = if (grounded) systemPrompt + com.example.deep.GroundedAssistant.CITE_RULES else systemPrompt
+        val sys = (if (grounded) systemPrompt + com.example.deep.GroundedAssistant.CITE_RULES else systemPrompt) + com.example.agent.AgentTools.RULES
         val localSys = if (grounded) localSystemPrompt + com.example.deep.GroundedAssistant.CITE_RULES else localSystemPrompt
         run {
             val failures = mutableListOf<String>()
@@ -300,16 +348,29 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
                     val key = store.current.keyFor(model.provider) ?: continue
                     val label = "${model.provider.arabicName} • ${model.id}"
                     val buffer = StringBuilder()
+                    val actions = ArrayList<com.example.agent.AgentAction>()
                     updateMessage(assistantId) { it.copy(text = "", isStreaming = true, modelLabel = label) }
                     try {
                         withTimeout(150_000L) {
-                            AiClient.streamChat(model, key, sys, history + AiTurn(true, promptForModel)) { delta ->
+                            suspend fun ask(tools: org.json.JSONArray?) = AiClient.streamChat(
+                                model, key, sys, history + AiTurn(true, promptForModel), tools,
+                                onCall = { name, args -> com.example.agent.AgentTools.fromCall(name, args)?.let { actions += it } }
+                            ) { delta ->
                                 buffer.append(delta)
                                 val text = buffer.toString()
                                 updateMessage(assistantId) { it.copy(text = text) }
                             }
+                            try {
+                                ask(com.example.agent.AgentTools.declarations())
+                            } catch (e: AiCallException) {
+                                // Some models take no functions: ask again as a plain question.
+                                if (e.httpCode != 400 || e.skipProvider || buffer.isNotEmpty()) throw e
+                                ask(null)
+                            }
                         }
+                        if (buffer.isBlank() && actions.isEmpty()) throw AiCallException("طلب غير مفهوم من الموديل", 200, false)
                         updateMessage(assistantId) { it.copy(text = buffer.toString().trim(), isStreaming = false) }
+                        if (actions.isNotEmpty()) offer(assistantId, actions.distinct())
                         answered = true
                         break
                     } catch (e: CancellationException) {

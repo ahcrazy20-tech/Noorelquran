@@ -77,7 +77,8 @@ private val OVERLAYS = setOf(
     "settings", "stats", "journey", "camera", "khatmat", "ask", "topics",
     "audio", "tadabbur", "journal", "books", "riwayat", "backup",
     "mutashabihat", "shazam", "review", "compare", "galaxy", "a11y",
-    "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments"
+    "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments",
+    "studio", "ramadan", "zakat", "arqibla"
 )
 
 private val OVERLAY_TITLES = mapOf(
@@ -105,7 +106,11 @@ private val OVERLAY_TITLES = mapOf(
     "hifzplan" to "خطة الحفظ",
     "salah" to "سجل الصلاة",
     "qiyam" to "قيام الليل",
-    "appointments" to "مواعيد السور"
+    "appointments" to "مواعيد السور",
+    "studio" to "استوديو الفيديو",
+    "ramadan" to "رمضان",
+    "zakat" to "حاسبة الزكاة",
+    "arqibla" to "القبلة بالكاميرا"
 )
 
 enum class NoorDestination(val label: String, val title: String, val icon: ImageVector, val tag: String) {
@@ -229,12 +234,14 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     /** A full-screen page shown over the tabs: settings, stats, hub, khatmat… */
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
+    var showCinema by rememberSaveable { mutableStateOf(false) }
     val showSettings = overlay == "settings"
     val showStats = overlay == "stats"
 
     fun go(target: String) {
-        // Two hub entries are actions, not pages.
+        // Some hub entries are actions, not pages.
         if (target == "briefing") { viewModel.playMorningBriefing(); return }
+        if (target == "cinema") { showCinema = true; return }
         if (target == "khushu") { viewModel.setKhushu(!viewModel.khushu.value); return }
         val dest = NoorDestination.entries.firstOrNull { it.name == target }
         if (dest != null) { destination = dest; overlay = null } else overlay = target
@@ -254,10 +261,16 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             launch.tab == "mushaf" -> go(NoorDestination.MUSHAF.name)
             launch.tab == "briefing" -> { go(NoorDestination.PRAYER_ADHKAR.name); viewModel.playMorningBriefing() }
             launch.tab == "voice" -> showVoice = true
+            launch.tab == "cinema" -> showCinema = true
             launch.tab in OVERLAYS -> overlay = launch.tab
         }
     }
     LaunchedEffect(Unit) { viewModel.navRequests.collect { go(it) } }
+    val studio: com.example.studio.StudioViewModel = viewModel()
+    LaunchedEffect(studio) { viewModel.videoRequests.collect { (s, from, to) -> showVoice = false; studio.start(s, from, to); go("studio") } }
+    // What the assistant was asked to do by voice is shown in its page, to be confirmed there.
+    LaunchedEffect(aiViewModel) { viewModel.agentRequests.collect { showVoice = false; go(NoorDestination.AI_COMPANION.name); aiViewModel.sendChatMessage(it) } }
+    LaunchedEffect(aiViewModel) { aiViewModel.agentHost = viewModel }
 
     // Khatmah completed: celebrate with the dua and the certificate.
     val finishedKhatmah by viewModel.khatmahJustFinished.collectAsState()
@@ -479,6 +492,10 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 "salah" -> com.example.ui.daily.SalahScreen(viewModel)
                 "qiyam" -> com.example.ui.daily.QiyamScreen(viewModel, onOpen = ::go)
                 "appointments" -> com.example.ui.daily.AppointmentsScreen(viewModel, onOpen = ::go)
+                "studio" -> com.example.ui.studio.StudioScreen(studio)
+                "ramadan" -> com.example.ui.ramadan.RamadanScreen(viewModel, onOpen = ::go)
+                "zakat" -> com.example.ui.ramadan.ZakatScreen()
+                "arqibla" -> com.example.ui.ramadan.QiblaCameraScreen(viewModel)
                 "settings" -> SettingsScreen(viewModel = viewModel)
                 "stats" -> com.example.ui.screens.StatsScreen(viewModel = viewModel)
                 "journey" -> com.example.ui.screens.SurahJourneyScreen(viewModel, onOpenMushaf = { go(NoorDestination.MUSHAF.name) })
@@ -526,7 +543,8 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             com.example.ui.screens.FullPlayerSheet(
                 viewModel = viewModel,
                 onDismiss = { showFullPlayer = false },
-                onOpenMushaf = { go(NoorDestination.MUSHAF.name) }
+                onOpenMushaf = { go(NoorDestination.MUSHAF.name) },
+                onCinema = { showFullPlayer = false; showCinema = true }
             )
         }
         com.example.ui.deep.AmbientSky(
@@ -540,6 +558,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             }
         }
     }
+    if (showCinema) com.example.ui.studio.CinemaScreen(viewModel, onClose = { showCinema = false })
 }
 
 /** After a crash: say so once, and let the user send the report (it helps fix the cause). */

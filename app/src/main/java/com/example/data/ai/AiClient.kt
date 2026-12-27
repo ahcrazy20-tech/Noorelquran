@@ -111,23 +111,33 @@ object AiClient {
         apiKey: String,
         systemPrompt: String,
         turns: List<AiTurn>,
+        /** Function declarations the model may call instead of (or besides) writing. */
+        tools: JSONArray? = null,
+        onCall: (name: String, args: JSONObject) -> Unit = { _, _ -> },
         onDelta: (String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         val request = when (model.provider) {
             AiProvider.GEMINI -> Request.Builder()
                 .url("$GEMINI_BASE/models/${model.id}:streamGenerateContent?alt=sse")
                 .header("x-goog-api-key", apiKey)
-                .post(geminiBody(systemPrompt, turns, jsonOutput = false).toString().toRequestBody(json))
+                .post(geminiBody(systemPrompt, turns, jsonOutput = false).apply {
+                    if (tools != null) put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
+                }.toString().toRequestBody(json))
                 .build()
             AiProvider.GROK -> Request.Builder()
                 .url("$XAI_BASE/chat/completions")
                 .header("Authorization", "Bearer $apiKey")
-                .post(grokBody(model.id, systemPrompt, turns, stream = true, jsonOutput = false).toString().toRequestBody(json))
+                .post(grokBody(model.id, systemPrompt, turns, stream = true, jsonOutput = false).apply {
+                    if (tools != null) put("tools", JSONArray().apply { (0 until tools.length()).forEach { put(JSONObject().put("type", "function").put("function", tools.getJSONObject(it))) } })
+                }.toString().toRequestBody(json))
                 .build()
         }
         val call = http.newCall(request)
         coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
         val out = StringBuilder()
+        var called = false
+        // Grok may send a call's arguments in pieces, by index.
+        val grokCalls = sortedMapOf<Int, Pair<String, StringBuilder>>()
         call.execute().use { response ->
             if (!response.isSuccessful) throw errorFor(response.code, response.body?.string().orEmpty(), model.provider)
             val source = response.body?.source() ?: throw AiCallException("استجابة فارغة", response.code, false)
@@ -140,8 +150,23 @@ object AiClient {
                 val piece = runCatching {
                     val obj = JSONObject(data)
                     when (model.provider) {
-                        AiProvider.GEMINI -> geminiText(obj)
-                        AiProvider.GROK -> obj.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")?.optString("content").orEmpty()
+                        AiProvider.GEMINI -> {
+                            geminiCalls(obj).forEach { called = true; onCall(it.optString("name"), it.optJSONObject("args") ?: JSONObject()) }
+                            geminiText(obj)
+                        }
+                        AiProvider.GROK -> {
+                            val delta = obj.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+                            delta?.optJSONArray("tool_calls")?.let { calls ->
+                                for (i in 0 until calls.length()) {
+                                    val c = calls.getJSONObject(i)
+                                    val f = c.optJSONObject("function") ?: continue
+                                    val at = c.optInt("index", i)
+                                    val had = grokCalls[at]
+                                    if (had == null) grokCalls[at] = f.optString("name") to StringBuilder(f.optString("arguments")) else had.second.append(f.optString("arguments"))
+                                }
+                            }
+                            if (delta == null || delta.isNull("content")) "" else delta.optString("content")
+                        }
                     }
                 }.getOrDefault("")
                 if (piece.isNotEmpty()) {
@@ -150,7 +175,8 @@ object AiClient {
                 }
             }
         }
-        if (out.isBlank()) throw AiCallException("أعاد الموديل إجابة فارغة", 200, false)
+        grokCalls.values.forEach { (name, args) -> called = true; onCall(name, parseJsonLoosely(args.toString()) ?: JSONObject()) }
+        if (out.isBlank() && !called) throw AiCallException("أعاد الموديل إجابة فارغة", 200, false)
         out.toString()
     }
 
@@ -215,6 +241,11 @@ object AiClient {
             }
         })
         if (jsonOutput) put("response_format", JSONObject().put("type", "json_object"))
+    }
+
+    private fun geminiCalls(obj: JSONObject): List<JSONObject> {
+        val parts = obj.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return emptyList()
+        return (0 until parts.length()).mapNotNull { parts.optJSONObject(it)?.optJSONObject("functionCall") }
     }
 
     private fun geminiText(obj: JSONObject): String {

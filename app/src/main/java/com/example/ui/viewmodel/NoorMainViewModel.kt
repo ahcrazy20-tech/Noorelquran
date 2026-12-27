@@ -83,7 +83,7 @@ const val SELF_REPORTED_ACCURACY = -1L
 /** One uninterrupted stay on a page counts at most this long (the phone left open on a page). */
 private const val MAX_SEGMENT_MS = 4 * 60_000L
 
-class NoorMainViewModel(application: Application) : AndroidViewModel(application) {
+class NoorMainViewModel(application: Application) : AndroidViewModel(application), com.example.agent.AgentHost {
 
     private val app = application
     private val prefs = NoorPreferences.get(app)
@@ -1235,6 +1235,26 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun navigate(target: String) { _nav.tryEmit(target) }
 
+    private val _videoRequests = kotlinx.coroutines.flow.MutableSharedFlow<Triple<Int, Int, Int>>(extraBufferCapacity = 1)
+    /** (surah, from ayah, to ayah) to open in the video studio. */
+    val videoRequests: kotlinx.coroutines.flow.SharedFlow<Triple<Int, Int, Int>> = _videoRequests
+    fun makeVideo(surah: Int, from: Int, to: Int = from) { _videoRequests.tryEmit(Triple(surah, from, to)) }
+
+    private val _agentRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+    /** Spoken requests that change something: the assistant shows them for confirmation. */
+    val agentRequests: kotlinx.coroutines.flow.SharedFlow<String> = _agentRequests
+
+    override fun agentOpen(target: String) = navigate(target)
+    override fun agentSleep(minutes: Int) = setSleepTimer(minutes)
+    override fun agentVideo(surah: Int, from: Int, to: Int) = makeVideo(surah, from, to)
+    override fun agentPlay(surah: Int, ayah: Int, reciterId: String?) {
+        viewModelScope.launch {
+            store.ensureLoaded()
+            reciterId?.let { id -> QuranStaticCatalog.worldReciters.firstOrNull { it.id == id }?.let(::selectReciter) }
+            playFrom(surah, ayah)
+        }
+    }
+
     // =====================================================================
     // SMART KHATMAT (reading / listening / hifz, auto-tracked)
     // =====================================================================
@@ -1485,6 +1505,18 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         _voice.value = _voice.value.copy(heard = text, thinking = true, reply = "")
         viewModelScope.launch {
             store.ensureLoaded()
+            // A request that changes something is shown in the assistant's page, to be confirmed there.
+            val actions = com.example.agent.AgentParser.parse(text)
+            if (actions.any { it.needsYes } || com.example.agent.DayBrief.isAsked(text)) {
+                _agentRequests.tryEmit(text)
+                sayReply(if (actions.isEmpty()) "ده ملخص يومك" else "كتبتهالك في المساعد، وافق عليها هناك")
+                return@launch
+            }
+            if (actions.any { it is com.example.agent.AgentAction.MakeVideo || it is com.example.agent.AgentAction.Open }) {
+                actions.forEach { com.example.agent.AgentExecutor.run(app, it, this@NoorMainViewModel) }
+                sayReply("تمام")
+                return@launch
+            }
             val reply = runCatching { executeVoice(voiceParser.parse(text)) }.getOrElse { it.localizedMessage ?: "حدث خطأ" }
             sayReply(reply)
         }
