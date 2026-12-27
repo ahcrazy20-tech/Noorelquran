@@ -56,8 +56,20 @@ class NoorSmokeTest {
         assertTrue(maghrib in 16 * 60..20 * 60)
     }
 
+    /** A message at the bottom of the screen covers the tiles under it: wait until it goes, like a person would. */
+    private fun openFromHub(key: String) {
+        compose.onNodeWithTag("open_more").performClick()
+        compose.waitForIdle()
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("snackbar").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
     @Test
     fun everyScreenOpens() {
+        // Robolectric does not run the player's service: say so to the app instead of handing it a null one.
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, com.example.playback.QuranPlaybackService::class.java))
         // First launch shows the dedication intro; entering must open the main app.
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
@@ -76,26 +88,23 @@ class NoorSmokeTest {
         compose.waitForIdle()
         compose.onNodeWithTag("open_stats").performClick()
         compose.waitForIdle()
+        // v8.0: the mosque says so when there is no OpenGL ES 3, as here, and closes again.
+        compose.onNodeWithTag("today_mosque").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("mosque_unavailable").assertExists()
+        compose.onNodeWithTag("mosque_close").performClick()
+        compose.waitForIdle()
         // v4.0 daily pages, and the reciters page that moved from the tabs to the hub.
         listOf("salah", "qiyam", "appointments", "hifzplan", "reciters").forEach { key ->
-            compose.onNodeWithTag("open_more").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
-            compose.waitForIdle()
+            openFromHub(key)
         }
         // v7.0 pages.
         listOf("sky", "routines", "stories", "hajj").forEach { key ->
-            compose.onNodeWithTag("open_more").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
-            compose.waitForIdle()
+            openFromHub(key)
         }
         // v6.0 pages. "search" is not a tile: it opens from the Today page and from the hub.
         listOf("hisn", "umrah", "kids", "home").forEach { key ->
-            compose.onNodeWithTag("open_more").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
-            compose.waitForIdle()
+            openFromHub(key)
         }
         // Back goes to the page that opened this one, then out of it.
         compose.onNodeWithTag("nav_back").performClick()
@@ -112,31 +121,19 @@ class NoorSmokeTest {
         compose.waitForIdle()
         // v5.0 pages (the camera qibla is skipped like the camera mushaf).
         listOf("ramadan", "zakat", "studio").forEach { key ->
-            compose.onNodeWithTag("open_more").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
-            compose.waitForIdle()
+            openFromHub(key)
         }
         // New pages from the hub (camera is skipped: no camera under Robolectric).
         listOf("khatmat", "journey", "ask", "topics").forEach { key ->
-            compose.onNodeWithTag("open_more").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
-            compose.waitForIdle()
+            openFromHub(key)
         }
         // v3.0 library pages (offline-safe ones).
         listOf("journal", "books", "riwayat", "backup").forEach { key ->
-            compose.onNodeWithTag("open_more").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
-            compose.waitForIdle()
+            openFromHub(key)
         }
         // v3.4 pages (shazam is opened but never starts the microphone here).
         listOf("mutashabihat", "shazam", "review", "compare", "galaxy", "a11y").forEach { key ->
-            compose.onNodeWithTag("open_more").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
-            compose.waitForIdle()
+            openFromHub(key)
         }
         compose.onNodeWithTag("nav_mushaf").performClick()
         compose.waitForIdle()

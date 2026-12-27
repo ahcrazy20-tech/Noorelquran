@@ -35,7 +35,7 @@ class QuranPlaybackService : MediaSessionService() {
         // Streamed ayat are kept in a disk cache: repeating an ayah, A-B loops and replaying a page
         // don't download again, and playback keeps going on a weak connection.
         val dataSource = DefaultDataSource.Factory(this, AudioCache.factory(this))
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, MosqueRenderers(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -89,6 +89,17 @@ class QuranPlaybackService : MediaSessionService() {
         mediaSession = null
         super.onDestroy()
     }
+}
+
+/** The usual renderers, with the echo of the mosque in the way of the sound (silent until it is opened). */
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+private class MosqueRenderers(context: android.content.Context) : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
+        androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setAudioProcessors(arrayOf(com.example.mosque.MosqueAudioProcessor()))
+            .build()
 }
 
 /** Same-process bridge for ExoPlayer-only options that are not part of the Player interface. */

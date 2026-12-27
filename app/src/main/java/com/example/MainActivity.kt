@@ -246,6 +246,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     /** A full-screen page shown over the tabs: settings, stats, hub, khatmat… */
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
+    var showMosque by rememberSaveable { mutableStateOf(false) }
     var showCinema by rememberSaveable { mutableStateOf(false) }
     val showStats = overlay == "stats"
 
@@ -256,6 +257,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         // Some hub entries are actions, not pages.
         if (target == "briefing") { viewModel.playMorningBriefing(); return }
         if (target == "cinema") { showCinema = true; return }
+        if (target == "mosque") { showMosque = true; return }
         if (target == "khushu") { viewModel.setKhushu(!viewModel.khushu.value); return }
         val dest = NoorDestination.entries.firstOrNull { it.name == target }
         if (dest != null) { destination = dest; overlay = null; trail = "" } else {
@@ -288,6 +290,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             launch.tab == "adhkar" -> { viewModel.openHisn(com.example.library.Hisn.forNow()); go("hisn") }
             launch.tab == "voice" -> showVoice = true
             launch.tab == "cinema" -> showCinema = true
+            launch.tab == "mosque" -> showMosque = true
             launch.tab == "hisn" -> { viewModel.openHisn(null); go("hisn") }
             launch.tab in OVERLAYS -> overlay = launch.tab
         }
@@ -419,7 +422,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
 
     Scaffold(
         containerColor = palette.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState) { androidx.compose.material3.Snackbar(it, Modifier.testTag("snackbar")) } },
         topBar = {
             TopAppBar(
                 title = {
@@ -585,7 +588,8 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 viewModel = viewModel,
                 onDismiss = { showFullPlayer = false },
                 onOpenMushaf = { go(NoorDestination.MUSHAF.name) },
-                onCinema = { showFullPlayer = false; showCinema = true }
+                onCinema = { showFullPlayer = false; showCinema = true },
+                onMosque = { showFullPlayer = false; showMosque = true }
             )
         }
         com.example.ui.deep.AmbientSky(
@@ -599,6 +603,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             }
         }
     }
+    if (showMosque) com.example.ui.mosque.MosqueScreen(viewModel, onClose = { showMosque = false })
     if (showCinema) com.example.ui.studio.CinemaScreen(viewModel, onClose = { showCinema = false })
 }
 

@@ -23,6 +23,13 @@ class AyahTimeline(val surah: Int, val slides: List<Slide>) {
 
     fun indexAt(ms: Long): Int = slides.indexOfLast { it.startMs <= ms }.coerceAtLeast(0)
 
+    /** The place to show when nothing moves: near [ms], but not while a slide is still fading in or out. */
+    fun settled(ms: Long): Long {
+        val s = slides[indexAt(ms)]
+        val edge = minOf(300L, (s.endMs - s.startMs) / 2)
+        return ms.coerceIn(s.startMs + edge, s.endMs - edge)
+    }
+
     companion object {
         /** Stop signs after which a long ayah reads well when it is broken. */
         private val STOPS = charArrayOf('\u06D6', '\u06D7', '\u06D8', '\u06DA', '\u06DB')
