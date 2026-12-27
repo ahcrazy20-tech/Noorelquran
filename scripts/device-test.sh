@@ -99,7 +99,7 @@ on() { adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /
 # Two sections that the story check runs as well.
 story_page() {
 echo "== a story of the Quran =="
-open stories 3; for i in 1 2 3 4 5 6; do on "🌊 موسى" && break; adb shell input swipe 540 1700 540 900 400; sleep 2; done; tap "🌊 موسى"; shot q1_story; tap "▶ اسمع"; sleep 14; shot q2_story_playing
+fresh; open stories 3; for i in $(seq 1 10); do on "🌊 موسى" && break; adb shell input swipe 540 1600 540 1000 1200; sleep 2; done; tap "🌊 موسى"; shot q1_story; tap "▶ اسمع"; sleep 14; shot q2_story_playing
 R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"
 echo "$R" | grep -q PLAYING && echo "$R" | grep -q "القصص" || { echo "::error::the story is not playing"; FAIL=1; }
 adb shell input keyevent KEYCODE_MEDIA_STOP; alive stories
@@ -107,7 +107,7 @@ adb shell input keyevent KEYCODE_MEDIA_STOP; alive stories
 ayat_video() {
 echo "== a video of the ayat =="
 which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
-open studio 12; shot v3_studio; tap "اعمل الفيديو"; shot v4_working
+fresh; open studio 12; shot v3_studio; tap "اعمل الفيديو"; shot v4_working
 VIDEO=; T0=$(date +%s)
 for i in $(seq 1 60); do
   sleep 5; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 mp4 | tr -d '\r')
