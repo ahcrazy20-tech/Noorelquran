@@ -40,14 +40,19 @@ class MosqueLight(
         }
 
         fun at(at: Long, place: SavedPlace): MosqueLight {
-            val sky = SkyMath.at(at, place.latitude, place.longitude)
             val qibla = LocationAndQiblaManager.qiblaBearing(place.latitude, place.longitude).toDouble()
+            return at(at, place) { direction(it, qibla) }
+        }
+
+        /** [axes] turns a place in the sky into a direction in the scene that is drawn. */
+        fun at(at: Long, place: SavedPlace, axes: (SkyBody) -> FloatArray): MosqueLight {
+            val sky = SkyMath.at(at, place.latitude, place.longitude)
             val h = sky.sun.altitude
             val night = 1 - smooth(-16.0, -2.0, h)
             val high = smooth(0.0, 18.0, h)
             fun ofDay(dark: FloatArray, dusk: FloatArray, noon: FloatArray) = mix(mix(dusk, dark, night), noon, high)
-            val trueSun = direction(sky.sun, qibla)
-            val moon = direction(sky.moon, qibla)
+            val trueSun = axes(sky.sun)
+            val moon = axes(sky.moon)
             val stars = 1 - smooth(-14.0, -5.0, h)
             val moonUp = smooth(1.0, 6.0, sky.moon.altitude) * sky.moonLight.toFloat()
             val bySun = h > -3
