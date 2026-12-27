@@ -142,6 +142,7 @@ private fun NextPrayerCard(day: PrayerDay?, now: Long, palette: NoorPalette, onO
             .background(palette.card)
             .background(Brush.verticalGradient(listOf(phase.tint.copy(alpha = if (palette.isDark) 0.42f else 0.30f), palette.accent.copy(alpha = 0.05f))))
             .border(1.dp, palette.accent.copy(alpha = 0.3f), shape)
+            .clickable(onClickLabel = "افتح سماء الصلاة") { onOpen("sky") }
             .testTag("today_prayer")
             .padding(16.dp)
     ) {

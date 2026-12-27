@@ -83,6 +83,13 @@ class NoorSmokeTest {
             compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
             compose.waitForIdle()
         }
+        // v7.0 pages.
+        listOf("sky", "routines", "stories", "hajj").forEach { key ->
+            compose.onNodeWithTag("open_more").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
         // v6.0 pages. "search" is not a tile: it opens from the Today page and from the hub.
         listOf("hisn", "umrah", "kids", "home").forEach { key ->
             compose.onNodeWithTag("open_more").performClick()

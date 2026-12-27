@@ -48,11 +48,21 @@ class RecitationStartService : Service() {
         }
         if (starting) return START_NOT_STICKY
         starting = true
+        val routine = intent?.getStringExtra(EXTRA_ROUTINE)?.let { com.example.routines.RoutineStore.get(this).byId(it) }
         scope.launch {
             runCatching {
-                RecitationLauncher.toggle(applicationContext)
+                val player = QuranPlayer.get(applicationContext)
+                if (routine == null) RecitationLauncher.toggle(applicationContext)
+                // A routine never cuts off what the user is already listening to.
+                else if (!player.isPlaying.value) RecitationLauncher.playSurahs(applicationContext, routine.surahs, routine.reciterId)
                 // Downloading the timings of a surah can take a while the first time.
-                withTimeoutOrNull(25_000) { QuranPlayer.get(applicationContext).isPlaying.first { it } }
+                val playing = withTimeoutOrNull(25_000) { player.isPlaying.first { it } }
+                if (routine != null) {
+                    if (playing == null) NoorNotifications.post(applicationContext, NOTIFICATION_ID + 1, NoorAlert.SURAH, "روتينك ماشتغلش", "مقدرتش أشغّل ${routine.whatText}. غالبًا مفيش إنترنت، ولو حمّلت السورة هتشتغل من غيره.") {
+                        setContentIntent(com.example.widget.NoorWidgets.openSurahIntent(applicationContext, 70_000 + routine.surahs.first(), routine.surahs.first()))
+                    }
+                    else if (routine.stopAfter > 0) player.setSleepTimer(routine.stopAfter)
+                }
                 delay(3_000)
             }
             ServiceCompat.stopForeground(this@RecitationStartService, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -68,9 +78,16 @@ class RecitationStartService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 7101
+        private const val EXTRA_ROUTINE = "routine"
 
-        fun start(context: Context): Boolean = try {
-            ContextCompat.startForegroundService(context, Intent(context, RecitationStartService::class.java))
+        fun start(context: Context): Boolean = start(context, Intent(context, RecitationStartService::class.java))
+
+        /** Plays the user's routine [id]; false when Android does not let it start now. */
+        fun startRoutine(context: Context, id: String): Boolean =
+            start(context, Intent(context, RecitationStartService::class.java).putExtra(EXTRA_ROUTINE, id))
+
+        private fun start(context: Context, intent: Intent): Boolean = try {
+            ContextCompat.startForegroundService(context, intent)
             true
         } catch (e: Exception) {
             Log.w("RecitationStart", "startForegroundService refused", e)

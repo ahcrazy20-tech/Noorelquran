@@ -9,6 +9,7 @@ import com.example.domain.Prayer
 import com.example.domain.VoiceCommand
 import com.example.domain.VoiceCommandParser
 import com.example.ramadan.FastKind
+import com.example.routines.Routine
 import java.util.Calendar
 
 /**
@@ -39,6 +40,8 @@ object AgentParser {
         fun has(vararg w: String) = w.any { it in t }
         val numbers = VoiceCommandParser.numbersIn(raw)
         val yesterday = has(" امبارح ", " البارحه ", " امس ")
+
+        routine(raw, t)?.let { return listOf(AgentAction.SetRoutine(it)) }
 
         // «سجّل إني صليت العصر جماعة» — a wish or a reminder about a prayer is not a record of one.
         val prayers = PRAYERS.filter { (_, names) -> names.any { " $it " in t || " و$it " in t } }.map { it.first }
@@ -135,6 +138,49 @@ object AgentParser {
                 ?.let { return listOf(AgentAction.Open(it.key, it.value)) }
         }
         return emptyList()
+    }
+
+    /** «كل يوم بعد الفجر بنص ساعة شغّل سورة يس بصوت المنشاوي» */
+    private fun routine(raw: String, t: String): Routine? {
+        val daily = " كل يوم " in t || " يوميا " in t || " كل ليله " in t
+        val days = WEEK.filter { (w, _) -> listOf(" كل $w ", " كل ال$w ", " يوم $w ", " يوم ال$w ").any { it in t } || " و$w " in t || " وال$w " in t }.map { it.second }.toSet()
+        if (!daily && (days.isEmpty() || " كل " !in t)) return null
+        if (listOf(" شغل ", " شغلي ", " شغللي ", " سمعني ", " تشغل ", " يشتغل ").none { it in t }) return null
+        // Each "سورة" starts a new name, so «سورة يس وسورة الملك» are two.
+        val parts = raw.split(Regex("سور[ةه]\\s+")).drop(1).mapNotNull { (voice.parse("افتح سورة " + it.trim().split(Regex("\\s+")).take(2).joinToString(" ")) as? VoiceCommand.OpenSurah)?.surah }
+        val surahs = parts.ifEmpty { listOfNotNull(surahIn(raw)) }.distinct()
+        if (surahs.isEmpty() || surahs.size > 10) return null
+        // The reciter is what follows "بصوت", so that a surah's name is never taken for a voice.
+        val reciter = raw.split(Regex("بصوت|للشيخ|الشيخ"), 2).getOrNull(1)?.let { com.example.data.local.Reciters.namedIn(it) ?: (voice.parse("شغل سورة الفاتحة بصوت $it") as? VoiceCommand.PlaySurah)?.reciterId }
+        val stop = Regex(" (?:لمده|\\S*قفل\\S* بعد|\\S*وقف\\S* بعد|و?تقف بعد) (.*)").find(t)?.let { minutesIn(it.groupValues[1]) } ?: 0
+
+        val anchor = Regex(" (بعد|قبل|مع) (?:صلاه |اذان )?(\\S+)(?=( .*)?)").findAll(t).firstNotNullOfOrNull { m ->
+            (PRAYERS + (Prayer.SUNRISE to listOf("الشروق"))).firstOrNull { (_, names) -> m.groupValues[2] in names }?.let { Triple(it.first, m.groupValues[1], m.groupValues[3]) }
+        }
+        if (anchor != null) {
+            // «بعد الفجر بنص ساعة»: the minutes stand right after the prayer's name.
+            val said = Regex("^ ب(.*)").find(anchor.third)?.let { minutesIn(it.groupValues[1].split(Regex(" (?=شغل|سمعني|سوره)")).first()) }
+            val minutes = when (anchor.second) { "مع" -> 0; "قبل" -> -(said ?: 15); else -> said ?: 20 }
+            if (minutes !in Routine.OFFSETS) return null
+            return Routine("", surahs, anchor.first, minutes, weekDays = days, reciterId = reciter, stopAfter = stop)
+        }
+        val time = timeIn(raw, t) ?: return null
+        return Routine("", surahs, null, 0, time.first, time.second, days, reciter, stop)
+    }
+
+    /** "نص ساعة" → 30, "٢٠ دقيقة" → 20. */
+    private fun minutesIn(text: String): Int? {
+        val t = " $text "
+        val n = VoiceCommandParser.numbersIn(text).firstOrNull()
+        return when {
+            Regex("^ ?(نص|نصف) ساعه").containsMatchIn(t) -> 30
+            Regex("^ ?ربع ساعه").containsMatchIn(t) -> 15
+            Regex("^ ?(تلت|ثلث) ساعه").containsMatchIn(t) -> 20
+            Regex("^ ?ساعه ونص").containsMatchIn(t) -> 90
+            Regex("^ ?ساعتين").containsMatchIn(t) -> 120
+            Regex("^ ?ساعه").containsMatchIn(t) -> 60
+            else -> n?.takeIf { it in 1..240 }
+        }
     }
 
     private fun surahIn(raw: String): Int? {

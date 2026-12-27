@@ -15,6 +15,8 @@
     <string name="widget_ayah_label">نور المرتل • آية اليوم</string>
     <string name="widget_wird_label">نور المرتل • وردي</string>
     <string name="widget_wird_desc">ورد اليوم والحفظ والصلوات، وزرار تكمل منه القراءة</string>
+    <string name="sky_label">سماء نور المرتل</string>
+    <string name="sky_desc">الشمس والقمر والنجوم في سماء مدينتك دلوقتي</string>
     <string name="tile_play">تلاوة القرآن</string>
     <string name="shortcut_today">يومي مع القرآن</string>
     <string name="shortcut_hifz">خطة الحفظ</string>
