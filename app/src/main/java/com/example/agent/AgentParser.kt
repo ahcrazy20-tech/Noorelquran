@@ -151,7 +151,7 @@ object AgentParser {
         val surahs = parts.ifEmpty { listOfNotNull(surahIn(raw)) }.distinct()
         if (surahs.isEmpty() || surahs.size > 10) return null
         // The reciter is what follows "بصوت", so that a surah's name is never taken for a voice.
-        val reciter = raw.split(Regex("بصوت|للشيخ|الشيخ"), 2).getOrNull(1)?.let { com.example.data.local.Reciters.namedIn(it) ?: (voice.parse("شغل سورة الفاتحة بصوت $it") as? VoiceCommand.PlaySurah)?.reciterId }
+        val reciter = raw.split(Regex("بصوت|للشيخ|الشيخ"), 2).getOrNull(1)?.let { com.example.data.local.Reciters.namedIn(it) ?: (voice.parse("شغل سورة الفاتحة بصوت $it") as? VoiceCommand.PlaySurah)?.reciterId ?: com.example.data.local.Reciters.lastNamedIn(it) }
         // Normalizing drops the digits, and here the minutes matter.
         val n = " " + Regex("[0-9٠-٩]+|[^0-9٠-٩]+").findAll(raw).joinToString(" ") { p -> if (p.value[0].isDigit()) p.value else ArabicText.normalize(p.value) }.trim() + " "
         val stop = Regex(" (?:لمده|\\S*قفل\\S* بعد|\\S*وقف\\S* بعد|و?تقف بعد) (.*)").find(n)?.let { minutesIn(it.groupValues[1]) } ?: 0
