@@ -254,7 +254,9 @@ private fun Round(icon: ImageVector, name: String, color: Color, size: Int, tag:
 private fun Light(call: LiveCall, state: LiveState, modifier: Modifier) {
     var time by remember { mutableFloatStateOf(0f) }
     var loud by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    // Still while there is no call: nothing is drawn again for no reason.
+    LaunchedEffect(state.open) {
+        if (!state.open) { loud = 0f; return@LaunchedEffect }
         var last = withFrameNanos { it }
         while (true) withFrameNanos { n ->
             val dt = ((n - last) / 1e9f).coerceIn(0f, 0.1f); last = n
