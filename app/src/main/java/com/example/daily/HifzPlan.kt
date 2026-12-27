@@ -102,7 +102,7 @@ object HifzPlanner {
 
     fun buildDay(
         day: Long, dayOfWeek: Int, settings: HifzPlanSettings, hifz: HifzState,
-        learnedOn: Map<Int, Long>, halfPage: Int, now: Long
+        learnedOn: Map<Int, Long>, halfPage: Int, now: Long, dose: com.example.teacher.Dose? = null
     ): HifzDay {
         val memorized = hifz.cards.keys
         val near = memorized.filter { p -> learnedOn[p]?.let { day - it in 0..settings.nearDays.toLong() } == true }.sorted()
@@ -111,8 +111,12 @@ object HifzPlanner {
         val perDay = ceil(rest.size / settings.farCycleDays.coerceAtLeast(1).toDouble()).toInt()
         val far = rest.sortedWith(compareByDescending<com.example.data.hifz.HifzCard> { it.dueAt <= now }.thenBy { it.lastReviewed }.thenBy { it.page })
             .take(perDay).map { it.page }.sorted()
-        val new = if (dayOfWeek in settings.restDays) emptyList() else newTasks(settings, memorized, halfPage)
-        return HifzDay(day, new + near.map { HifzTask(HifzPart.NEAR, it) } + far.map { HifzTask(HifzPart.FAR, it) })
+        val today = if (dose == null) settings else settings.copy(halvesPerDay = dose.newHalves)
+        val new = if (dayOfWeek in settings.restDays) emptyList() else newTasks(today, memorized, halfPage)
+        val reviews = near.map { HifzTask(HifzPart.NEAR, it) } + far.map { HifzTask(HifzPart.FAR, it) }
+        // The teacher may ask for fewer pages: the ones closest to being forgotten stay.
+        val kept = if (dose == null) reviews else reviews.sortedBy { hifz.cards[it.page]?.recall(now) ?: 0.0 }.take(dose.reviews).let { k -> reviews.filter { it in k } }
+        return HifzDay(day, new + kept)
     }
 
     /** Days until the whole mushaf is memorised at this pace, rest days included. */
@@ -146,17 +150,21 @@ class HifzPlanStore private constructor(private val context: Context) {
         if (!s.settings.active) { save(s.copy(today = null)); return }
         val day = epochDayOf(now)
         val dow = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.DAY_OF_WEEK)
-        val fresh = HifzPlanner.buildDay(day, dow, s.settings, HifzStore.get(context).state.value, learnedOn, s.halfPage, now)
+        val teacher = com.example.teacher.TeacherStore.get(context)
+        s.today?.takeIf { it.epochDay < day }?.let(teacher::closeDay)
+        val dose = teacher.dose(s.settings.halvesPerDay, now)
+        val fresh = HifzPlanner.buildDay(day, dow, s.settings, HifzStore.get(context).state.value, learnedOn, s.halfPage, now, dose)
         val finished = if (keepDone && s.today?.epochDay == day) s.today.tasks.filter { it.done } else emptyList()
         // New work already finished today counts against today's amount.
         val halvesDone = finished.filter { it.part == HifzPart.NEW }.sumOf { if (it.half == 0) 2 else 1 }
-        var left = (s.settings.halvesPerDay - halvesDone).coerceAtLeast(0)
+        var left = ((dose?.newHalves ?: s.settings.halvesPerDay) - halvesDone).coerceAtLeast(0)
         val new = fresh.of(HifzPart.NEW).filter { t ->
             val cost = if (t.half == 0) 2 else 1
             (left > 0).also { if (it) left -= cost }
         }
         val donePages = finished.map { it.page }.toSet()
         val reviews = fresh.tasks.filter { it.part != HifzPart.NEW && it.page !in donePages }
+            .let { r -> if (dose == null) r else r.take((dose.reviews - finished.count { it.part != HifzPart.NEW }).coerceAtLeast(0)) }
         save(s.copy(today = HifzDay(day, finished + new + reviews)))
     }
 
@@ -173,7 +181,7 @@ class HifzPlanStore private constructor(private val context: Context) {
             else {
                 if (halfPage == task.page) halfPage = 0
                 hifz.addPages(listOf(task.page))
-                hifz.review(task.page, grade, now)
+                hifz.review(task.page, grade, now, learned = true)
                 learnedOn = learnedOn + (task.page to today.epochDay)
                 KhatmahStore.get(context).record(KhatmahKind.HIFZ, task.page, now)
             }

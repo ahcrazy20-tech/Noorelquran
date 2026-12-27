@@ -11,6 +11,7 @@ enum class HomeCard(val title: String) {
     MOSQUE("مجلس النور"),
     HARAM("في رحاب الحرم"),
     RAMADAN("رمضان"),
+    TEACHER("معلّمي"),
     WIRD("الورد والختمة"),
     HIFZ("الحفظ"),
     APPOINTMENTS("سور النهارده"),
@@ -44,6 +45,8 @@ data class HomeLayout(val order: List<HomeCard> = HomeCard.entries, val hidden: 
             val all = (saved + (HomeCard.entries - saved.toSet())).toMutableList()
             // The places are shown near the top also to those who arranged the page before they came.
             for (c in listOf(HomeCard.HARAM, HomeCard.MOSQUE)) if (saved.isNotEmpty() && c !in saved) { all.remove(c); all.add(minOf(2, all.size), c) }
+            // The teacher speaks before the hifz that it plans.
+            if (saved.isNotEmpty() && HomeCard.TEACHER !in saved) { all.remove(HomeCard.TEACHER); all.add(all.indexOf(HomeCard.HIFZ), HomeCard.TEACHER) }
             return HomeLayout(all, cards(hidden).toSet(), shortcuts?.split(',')?.filter { it.isNotBlank() }?.take(MAX_SHORTCUTS) ?: DEFAULT_SHORTCUTS)
         }
     }

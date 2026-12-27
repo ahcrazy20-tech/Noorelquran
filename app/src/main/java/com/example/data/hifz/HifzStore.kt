@@ -52,7 +52,7 @@ data class HifzState(val cards: Map<Int, HifzCard>) {
 }
 
 /** Local memorization tracker: which pages are memorized and when each should be reviewed. */
-class HifzStore private constructor(context: Context) {
+class HifzStore private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("noor_hifz", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(HifzState(load()))
     val state: StateFlow<HifzState> = _state.asStateFlow()
@@ -71,8 +71,10 @@ class HifzStore private constructor(context: Context) {
         save(_state.value.cards - pages.toSet())
     }
 
-    fun review(page: Int, grade: ReviewGrade, now: Long = System.currentTimeMillis()) {
+    fun review(page: Int, grade: ReviewGrade, now: Long = System.currentTimeMillis(), learned: Boolean = false) {
         val card = _state.value.cards[page] ?: return
+        // A page memorised a moment ago says nothing yet about how well pages are remembered.
+        if (!learned) com.example.teacher.TeacherStore.get(context).graded(page, grade.fsrs, now)
         save(_state.value.cards + (page to schedule(card, grade, now)))
     }
 

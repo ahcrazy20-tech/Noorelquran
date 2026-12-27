@@ -28,7 +28,9 @@ data class PlannedAlert(
     /** A tap opens this surah (0 = the alert's usual page). */
     val openSurah: Int = 0,
     /** The routine that this alarm starts. */
-    val routine: String? = null
+    val routine: String? = null,
+    /** A tap opens this page of the app. */
+    val openPage: String? = null
 )
 
 /**
@@ -55,6 +57,7 @@ object AdhanScheduler {
     const val KIND_PRE = "pre"
     const val KIND_BRIEFING = "briefing"
     const val KIND_ROUTINE = "routine"
+    private const val EXTRA_PAGE = "page"
     private const val EXTRA_ROUTINE = "routine_id"
     private const val EXTRA_FAJR = "is_fajr"
 
@@ -62,7 +65,7 @@ object AdhanScheduler {
 
     private val allRequestCodes: List<Int> =
         (0..19).toList() + (100..119).toList() + (200..209).toList() + (300..339).toList() + (210..219).toList() +
-            (240..243).toList() + (500..619).toList() + listOf(999)
+            (240..243).toList() + (500..629).toList() + listOf(999)
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -78,6 +81,7 @@ object AdhanScheduler {
         val out = ArrayList<PlannedAlert>()
         out += surahAppointments(app, now)
         out += routines(app, settings, now)
+        out += teacher(app, now)
         val place = settings.place ?: return out.sortedBy { it.at }
         val tz = TimeZone.getTimeZone(place.timeZoneId)
         val qiyam = com.example.daily.DailySettingsStore.get(app).current.qiyamAlarm
@@ -217,6 +221,25 @@ object AdhanScheduler {
         return out
     }
 
+    /** The teacher's word half an hour after the usual time. It is not shown on a day that has already begun. */
+    private fun teacher(app: Context, now: Long): List<PlannedAlert> {
+        val store = com.example.teacher.TeacherStore.get(app)
+        val s = store.state.value
+        if (!s.on || !s.remind) return emptyList()
+        val minute = ((store.usualStart ?: (17 * 60)) + 30).coerceAtMost(23 * 60)
+        return (0..1).mapNotNull { dayOffset ->
+            val at = Calendar.getInstance().apply {
+                timeInMillis = now; add(Calendar.DAY_OF_YEAR, dayOffset)
+                set(Calendar.HOUR_OF_DAY, minute / 60); set(Calendar.MINUTE, minute % 60); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            if (at <= now || dayOffset == 0 && store.activeOn(com.example.data.khatmah.epochDayOf(now))) null
+            else PlannedAlert(
+                620 + dayOffset, at, KIND_ADHKAR, NoorAlert.WIRD, "معلّمك مستنيك 📖",
+                "درسك النهارده جاهز، وعلى قد وقتك.", openPage = "teacher"
+            )
+        }
+    }
+
     /** The user's routines of today and the next two days. */
     private fun routines(app: Context, settings: com.example.data.prefs.NoorSettings, now: Long): List<PlannedAlert> {
         val place = settings.place
@@ -270,6 +293,7 @@ object AdhanScheduler {
             putExtra(EXTRA_TIMEOUT, p.timeoutMinutes ?: 0)
             putExtra(EXTRA_SURAH, p.openSurah)
             putExtra(EXTRA_ROUTINE, p.routine)
+            putExtra(EXTRA_PAGE, p.openPage)
         }
 
     private fun schedule(context: Context, am: AlarmManager, p: PlannedAlert) {
@@ -349,8 +373,13 @@ object AdhanScheduler {
                 val alert = NoorAlert.byName(intent.getStringExtra(EXTRA_ALERT))
                     ?: if (kind == KIND_BRIEFING) NoorAlert.BRIEFING else if (kind == KIND_PRE) NoorAlert.PRE_PRAYER else NoorAlert.ADHKAR
                 val surah = intent.getIntExtra(EXTRA_SURAH, 0)
-                NoorNotifications.post(context, id, alert, title, body, timeout) {
+                val page = intent.getStringExtra(EXTRA_PAGE)
+                val teacher = if (page == "teacher") com.example.teacher.TeacherStore.get(context) else null
+                val today = com.example.data.khatmah.epochDayOf(System.currentTimeMillis())
+                val text = if (teacher == null) body else runCatching { com.example.daily.HifzPlanStore.get(context).refresh(); teacher.summary() }.getOrDefault(body)
+                if (teacher == null || !teacher.activeOn(today)) NoorNotifications.post(context, id, alert, title, text, timeout) {
                     if (surah > 0) setContentIntent(com.example.widget.NoorWidgets.openSurahIntent(context, 70_000 + surah, surah))
+                    if (page != null) setContentIntent(com.example.widget.NoorWidgets.openPageIntent(context, 71_000, page))
                 }
             }
         }

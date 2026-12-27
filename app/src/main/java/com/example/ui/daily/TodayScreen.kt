@@ -88,6 +88,7 @@ fun TodayScreen(viewModel: NoorMainViewModel, onOpen: (String) -> Unit) {
                     HomeCard.MOSQUE -> PlaceCard(com.example.R.drawable.mosque_card, "مجلس النور", "ادخل المسجد، ولف حواليك، واسمع بصداه", "ادخل المسجد", "today_mosque", palette) { onOpen("mosque") }
                     HomeCard.HARAM -> PlaceCard(com.example.R.drawable.haram_card, "في رحاب الحرم", "طوف حوالين الكعبة، واتدرّب على العمرة", "ادخل الحرم", "today_haram", palette) { onOpen("haram") }
                     HomeCard.RAMADAN -> com.example.ui.ramadan.RamadanToday(settings, now, palette, onOpen)
+                    HomeCard.TEACHER -> com.example.ui.teacher.TeacherToday(viewModel, palette, onOpen)
                     HomeCard.WIRD -> WirdCard(viewModel, khatmat, palette, onOpen)
                     HomeCard.HIFZ -> HifzCardToday(palette, onOpen)
                     HomeCard.APPOINTMENTS -> AppointmentsToday(viewModel, now, palette, onOpen)

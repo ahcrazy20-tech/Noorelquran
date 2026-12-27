@@ -83,7 +83,7 @@ private val OVERLAYS = setOf(
     "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments",
     "studio", "ramadan", "zakat", "arqibla",
     "umrah", "kids", "search", "home", "hisn",
-    "sky", "routines", "stories", "hajj", "privacy"
+    "sky", "routines", "stories", "hajj", "teacher", "privacy"
 )
 
 private val OVERLAY_TITLES = mapOf(
@@ -125,7 +125,8 @@ private val OVERLAY_TITLES = mapOf(
     "routines" to "روتيني",
     "privacy" to "الخصوصية والمصادر",
     "stories" to "قصص القرآن",
-    "hajj" to "رفيق الحج"
+    "hajj" to "رفيق الحج",
+    "teacher" to "معلّمي"
 )
 
 enum class NoorDestination(val label: String, val title: String, val icon: ImageVector, val tag: String) {
@@ -554,6 +555,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 NoorDestination.TODAY.name -> com.example.ui.daily.TodayScreen(viewModel, onOpen = ::go)
                 "hub" -> com.example.ui.daily.HubScreen(khushu, onOpen = { if (it == "hisn") viewModel.openHisn(null); go(it) })
                 "hifzplan" -> com.example.ui.daily.HifzPlanScreen(viewModel, deep, onOpen = ::go)
+                "teacher" -> com.example.ui.teacher.TeacherScreen(viewModel, deep, onOpen = ::go)
                 "salah" -> com.example.ui.daily.SalahScreen(viewModel)
                 "qiyam" -> com.example.ui.daily.QiyamScreen(viewModel, onOpen = ::go)
                 "appointments" -> com.example.ui.daily.AppointmentsScreen(viewModel, onOpen = ::go)

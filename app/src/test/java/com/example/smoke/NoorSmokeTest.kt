@@ -108,6 +108,15 @@ class NoorSmokeTest {
         listOf("sky", "routines", "stories", "hajj", "privacy").forEach { key ->
             openFromHub(key)
         }
+        // v9.4: the teacher begins with one press and shows today's lesson.
+        openFromHub("teacher")
+        compose.onNodeWithTag("teacher_start").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("teacher_word").assertExists()
+        compose.onNodeWithTag("teacher_step_1").assertExists()
+        compose.onNodeWithTag("teacher_stop").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("teacher_start").assertExists()
         // v6.0 pages. "search" is not a tile: it opens from the Today page and from the hub.
         listOf("hisn", "umrah", "kids", "home").forEach { key ->
             openFromHub(key)
