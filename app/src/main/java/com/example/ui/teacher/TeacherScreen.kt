@@ -84,12 +84,12 @@ internal fun TeacherToday(viewModel: NoorMainViewModel, palette: NoorPalette, on
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Title("معلّمي", palette)
-                if (!state.on) Label("قول عندك كام دقيقة في اليوم، وهجهّزلك درس على قدّها وأعدّله كل يوم.", palette)
+                if (!state.on) Label("قول عندك كام دقيقة للحفظ، وهجهّزلك درس على قدّها وأعدّله كل يوم.", palette)
                 else Text(remember(lesson) { store.summary() }, color = palette.text)
             }
             if (state.on) Ring(lesson.steps.count { it.done } / lesson.steps.size.coerceAtLeast(1).toFloat(), palette) {
                 Text("${ar(lesson.steps.count { it.done })}/${ar(lesson.steps.size)}", color = palette.accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-            } else Text("ابدأ ←", color = palette.accent, fontWeight = FontWeight.Bold)
+            } else Text("ابدأ ←", color = palette.accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
         }
     }
 }
@@ -132,8 +132,9 @@ private fun Welcome(state: TeacherState, store: TeacherStore, palette: NoorPalet
         )
     }
     Panel(palette) {
-        Title("عندك كام دقيقة في اليوم؟", palette)
+        Title("عندك كام دقيقة للحفظ والمراجعة؟", palette)
         Choices(Teacher.MINUTES.map { it to Teacher.minutes(it) }, { it == state.minutes }, palette) { m -> store.update { it.copy(minutes = m) } }
+        Label("ولو مش بتحفظ دلوقتي، الوقت ده هيبقى للقراءة.", palette)
     }
     Label("كل حاجة بتتحسب على موبايلك من غير نت.", palette)
     BigAction("ابدأ مع معلّمي", palette, Modifier.fillMaxWidth().testTag("teacher_start")) { store.update { it.copy(on = true) }; onStart() }
@@ -157,7 +158,13 @@ private fun Word(lesson: Lesson, dose: Dose?, state: TeacherState, store: Teache
                         else -> "درس النهارده"
                     }, color = palette.accent, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp
                 )
-                if (!lesson.finished) Label("فاضل حوالي ${Teacher.minutes(lesson.minutesLeft)}", palette)
+                if (!lesson.finished) {
+                    // The khatmah sets how much is read, so its time stands beside the minutes the user gave.
+                    val reading = lesson.left.filter { it.kind == StepKind.READ }.sumOf { it.minutes }
+                    val hifz = lesson.minutesLeft - reading
+                    if (hifz > 0) Label("الحفظ والمراجعة: حوالي ${Teacher.minutes(hifz)}", palette)
+                    if (reading > 0) Label("القراءة: حوالي ${Teacher.minutes(reading)}", palette)
+                }
             }
             Ring(lesson.steps.count { it.done } / lesson.steps.size.coerceAtLeast(1).toFloat(), palette) {
                 Text("${ar(lesson.steps.count { it.done })}/${ar(lesson.steps.size)}", color = palette.accent, fontWeight = FontWeight.Bold)
@@ -254,7 +261,7 @@ private fun KhatmahAdvice(store: TeacherStore, viewModel: NoorMainViewModel, pal
 @Composable
 private fun Settings(state: TeacherState, store: TeacherStore, palette: NoorPalette, onAlarms: () -> Unit) {
     Panel(palette) {
-        Title("وقتك في اليوم", palette)
+        Title("وقت الحفظ في اليوم", palette)
         Choices(Teacher.MINUTES.map { it to Teacher.minutes(it) }, { it == state.minutes }, palette) { m -> store.update { it.copy(minutes = m) } }
         val usual = remember { store.usualStart }
         SwitchRow(

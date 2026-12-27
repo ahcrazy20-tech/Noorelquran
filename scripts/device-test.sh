@@ -253,7 +253,7 @@ open live 5; shot q0_live; alive live; adb shell input keyevent KEYCODE_BACK; sl
 fi
 [ "$ONLY" = live ] && crashes
 
-if [ -z "$ONLY" ] || [ "$ONLY" = teacher ]; then
+if [ -z "$ONLY" ] || [ "$ONLY" = teacher ] || [ "$ONLY" = alarms ]; then
 echo "== the teacher =="
 open teacher 5; tap "ابدأ مع معلّمي"; sleep 2; shot w1_teacher; alive teacher
 adb shell cat /data/data/$PKG/shared_prefs/noor_teacher.xml | tr -d "\n" | grep -q 'name="on" value="true"' || { echo "::error::the teacher did not begin"; FAIL=1; }
