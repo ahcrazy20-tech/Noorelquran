@@ -422,7 +422,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
 
     Scaffold(
         containerColor = palette.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState) { androidx.compose.material3.Snackbar(it, Modifier.testTag("snackbar")) } },
         topBar = {
             TopAppBar(
                 title = {
