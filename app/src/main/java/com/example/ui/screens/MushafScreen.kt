@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -211,9 +212,21 @@ fun MushafScreen(
     val ayahsByPage = remember(mushafAyahs) { mushafAyahs?.groupBy { it.page }.orEmpty() }
     val quarterStarts = remember(quranReady) { if (quranReady) viewModel.quarterStarts().map { it.globalNumber }.toSet() else emptySet() }
 
-    val pagerState = rememberPagerState(initialPage = (settings.lastPage - 1).coerceIn(0, TOTAL_PAGES - 1)) { TOTAL_PAGES }
-    val listState = rememberLazyListState()
     val isPageMode = settings.displayMode == MushafDisplayMode.PAGE_BY_PAGE
+    // A phone held sideways opens the mushaf like a book: two facing pages.
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val openBook = isPageMode && settings.twoPages && !hifzTest && screen.screenWidthDp >= screen.screenHeightDp * 1.25f
+    val pagerState = androidx.compose.runtime.key(openBook) {
+        val first = (settings.lastPage - 1).coerceIn(0, TOTAL_PAGES - 1)
+        val pager = rememberPagerState(initialPage = if (openBook) first / 2 else first) { if (openBook) TOTAL_PAGES / 2 else TOTAL_PAGES }
+        remember(pager) { BookState(pager, openBook) }
+    }
+    var bookBar by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(openBook) {
+        viewModel.setOpenBook(openBook)
+        onDispose { viewModel.setOpenBook(false) }
+    }
+    val listState = rememberLazyListState()
 
     // Reading should never be interrupted by the screen going dark.
     val view = LocalView.current
@@ -241,7 +254,7 @@ fun MushafScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().background(palette.background)) {
-        AnimatedVisibility(visible = !immersive) {
+        AnimatedVisibility(visible = !immersive && !openBook) {
             Column {
                 // ---- Header: surah / index + tools ----
                 Row(
@@ -493,22 +506,19 @@ fun MushafScreen(
             MushafDisplayMode.PAGE_BY_PAGE -> {
                 // Hands-free: wave over the proximity sensor, or turn automatically every N seconds.
                 HandsFreePageTurner(enabled = handsFree) {
-                    scope.launch { if (pagerState.currentPage < TOTAL_PAGES - 1) pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                    scope.launch { pagerState.turn(1) }
                 }
                 LaunchedEffect(autoTurn, pagerState.settledPage) {
                     if (autoTurn <= 0) return@LaunchedEffect
                     kotlinx.coroutines.delay(autoTurn * 1000L)
-                    if (pagerState.currentPage < TOTAL_PAGES - 1) pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                    pagerState.turn(1)
                 }
                 DisposableEffect(Unit) {
                     viewModel.mushafPageVisible = true
                     onDispose { viewModel.mushafPageVisible = false }
                 }
                 LaunchedEffect(pagerState) {
-                    viewModel.pageTurns.collect { d ->
-                        val target = (pagerState.currentPage + d).coerceIn(0, TOTAL_PAGES - 1)
-                        if (target != pagerState.currentPage) pagerState.animateScrollToPage(target)
-                    }
+                    viewModel.pageTurns.collect { d -> pagerState.turn(d) }
                 }
                 LaunchedEffect(pagerState) {
                     snapshotFlow { pagerState.settledPage }
@@ -529,54 +539,85 @@ fun MushafScreen(
                 LaunchedEffect(nowPlaying) {
                     val p = nowPlaying ?: return@LaunchedEffect
                     val page = viewModel.pageOf(p.surah, p.ayah) ?: return@LaunchedEffect
-                    if (page - 1 != pagerState.currentPage) pagerState.animateScrollToPage(page - 1)
+                    if (!pagerState.shows(page - 1)) pagerState.animateScrollToPage(page - 1)
                 }
                 val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                 KhatmahSessionStrip(viewModel, palette)
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize().testTag("mushaf_pager"),
-                        beyondViewportPageCount = 1,
-                        key = { it }
-                    ) { pageIndex ->
-                        val pageNo = pageIndex + 1
-                        val pageAyahs = ayahsByPage[pageNo].orEmpty()
-                        val verses = remember(pageNo, quranReady) { viewModel.pageVerses(pageNo) }
-                        val hidden = if (hifzTest) pageAyahs.map { it.id }.filter { it !in revealed }.toSet() else emptySet()
-                        // Only flips when the sheet being turned changes, not on every frame of the drag.
-                        val onTop by remember(pageIndex) {
-                            androidx.compose.runtime.derivedStateOf { (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction >= -0.001f }
+                val sheet: @Composable (Int) -> Unit = { pageIndex ->
+                    val pageNo = pageIndex + 1
+                    val pageAyahs = ayahsByPage[pageNo].orEmpty()
+                    val verses = remember(pageNo, quranReady) { viewModel.pageVerses(pageNo) }
+                    val hidden = if (hifzTest) pageAyahs.map { it.id }.filter { it !in revealed }.toSet() else emptySet()
+                    MushafPageFrame(
+                        pageNumber = pageNo,
+                        ayahs = pageAyahs,
+                        verses = verses,
+                        quarterStarts = quarterStarts,
+                        palette = palette,
+                        colors = mushafColors,
+                        tajweed = settings.tajweedColors,
+                        naturalMadd = settings.naturalMadd,
+                        playingIds = playingIds,
+                        playingWord = playingWord,
+                        bookmarkedIds = bookmarkedIds,
+                        colorHighlights = highlightColors,
+                        selectedIds = selectedIds,
+                        hiddenIds = hidden,
+                        hintFirstWord = hifzHint,
+                        immersive = immersive || openBook,
+                        openBook = openBook,
+                        onAyahTap = { a ->
+                            if (a.id in hidden) revealed = revealed + a.id else openRef(a.surah, a.number)
+                        },
+                        onAyahLongPress = { a -> openRef(a.surah, a.number) },
+                        onTajweedTap = if (settings.tajweedColors) { hit -> tajweedHit = hit } else null,
+                        onToggleChrome = { if (openBook) bookBar = !bookBar else immersive = !immersive }
+                    )
+                }
+                val bender = remember(rtl) { if (rtl) SheetBender.create(context) else null }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (openBook) {
+                        val drawn = remember { DrawnPages() }
+                        HorizontalPager(
+                            state = pagerState.pager,
+                            // The proportions of a printed copy lying open; the rest is the table under it.
+                            modifier = Modifier.aspectRatio(1.68f, matchHeightConstraintsFirst = true).holdsSheet(pagerState).testTag("mushaf_open_book"),
+                            beyondViewportPageCount = 1,
+                            key = { it }
+                        ) { index -> OpenBook(pagerState, index, drawn, bender, mushafColors.paper, sheet) }
+                        androidx.compose.animation.AnimatedVisibility(visible = bookBar, modifier = Modifier.align(Alignment.TopCenter)) {
+                            OpenBookBar(
+                                page = pagerState.currentPage + 1,
+                                palette = palette,
+                                onIndex = { showIndex = true },
+                                onPlay = { viewModel.playPage(pagerState.currentPage + 1) },
+                                onStop = if (nowPlaying != null) viewModel::stopAudioPlayback else null,
+                                onSearch = { showSearch = true },
+                                onSettings = { showReadingSettings = true },
+                                onOnePage = { bookBar = false; viewModel.setTwoPages(false) }
+                            )
                         }
-                        Box(Modifier.fillMaxSize().bookPageTurn(pagerState, pageIndex, rtl, onTop)) {
-                        MushafPageFrame(
-                            pageNumber = pageNo,
-                            ayahs = pageAyahs,
-                            verses = verses,
-                            quarterStarts = quarterStarts,
-                            palette = palette,
-                            colors = mushafColors,
-                            tajweed = settings.tajweedColors,
-                            naturalMadd = settings.naturalMadd,
-                            playingIds = playingIds,
-                            playingWord = playingWord,
-                            bookmarkedIds = bookmarkedIds,
-                            colorHighlights = highlightColors,
-                            selectedIds = selectedIds,
-                            hiddenIds = hidden,
-                            hintFirstWord = hifzHint,
-                            immersive = immersive,
-                            onAyahTap = { a ->
-                                if (a.id in hidden) revealed = revealed + a.id else openRef(a.surah, a.number)
-                            },
-                            onAyahLongPress = { a -> openRef(a.surah, a.number) },
-                            onTajweedTap = if (settings.tajweedColors) { hit -> tajweedHit = hit } else null,
-                            onToggleChrome = { immersive = !immersive }
-                        )
+                    } else {
+                        HorizontalPager(
+                            state = pagerState.pager,
+                            modifier = Modifier.fillMaxSize().holdsSheet(pagerState).testTag("mushaf_pager"),
+                            beyondViewportPageCount = 1,
+                            key = { it }
+                        ) { pageIndex ->
+                            // Only flips when the sheet being turned changes, not on every frame of the drag.
+                            val onTop by remember(pagerState, pageIndex) {
+                                androidx.compose.runtime.derivedStateOf { pagerState.turned(pageIndex) >= -0.001f }
+                            }
+                            val turn = if (bender != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                Modifier.rollingSheet(pagerState, pageIndex, onTop, bender, mushafColors.paper)
+                            } else {
+                                Modifier.bookPageTurn(pagerState.pager, pageIndex, rtl, onTop)
+                            }
+                            Box(Modifier.fillMaxSize().then(turn)) { sheet(pageIndex) }
                         }
                     }
                 }
-                AnimatedVisibility(visible = !immersive) {
+                AnimatedVisibility(visible = !immersive && !openBook) {
                     PageScrubber(
                         currentPage = pagerState.currentPage + 1,
                         palette = palette,
@@ -667,6 +708,39 @@ fun MushafScreen(
                 onAskAi(name, ref.ayah, ref.text)
             }
         )
+    }
+}
+
+/** The few controls of the open book, over the page only while they are wanted. */
+@Composable
+private fun OpenBookBar(
+    page: Int,
+    palette: NoorPalette,
+    onIndex: () -> Unit,
+    onPlay: () -> Unit,
+    onStop: (() -> Unit)?,
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
+    onOnePage: () -> Unit
+) {
+    Surface(shape = RoundedCornerShape(24.dp), color = palette.card, shadowElevation = 8.dp, modifier = Modifier.padding(8.dp).testTag("open_book_bar")) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
+            TextButton(onClick = onIndex) {
+                Text("صفحة ${arabicNumber(page)} و${arabicNumber(page + 1)}", color = palette.accent, style = MaterialTheme.typography.labelLarge)
+            }
+            IconButton(onClick = onStop ?: onPlay) {
+                Icon(
+                    if (onStop != null) Icons.Default.Close else Icons.Default.PlayArrow,
+                    contentDescription = if (onStop != null) "إيقاف التلاوة" else "استمع للصفحة",
+                    tint = palette.accent
+                )
+            }
+            IconButton(onClick = onSearch) { Icon(Icons.Default.Search, contentDescription = "بحث", tint = palette.accent) }
+            IconButton(onClick = onSettings) { Icon(Icons.Default.FormatSize, contentDescription = "إعدادات القراءة", tint = palette.accent) }
+            TextButton(onClick = onOnePage, modifier = Modifier.testTag("one_page")) {
+                Text("صفحة واحدة", color = palette.accent, style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
 }
 
@@ -1003,7 +1077,7 @@ private fun ReadingSettingsSheet(viewModel: NoorMainViewModel, palette: NoorPale
             Spacer(modifier = Modifier.height(12.dp))
             Text("حجم خط وضع «آية آية»: ${arabicNumber(settings.mushafFontSize.toInt())}", color = palette.text, style = MaterialTheme.typography.titleSmall)
             Text(
-                "صفحات المصحف تأخذ أكبر خط يطابق المطبوع سطراً بسطر تلقائياً، ولقراءة أكبر اقلب الجهاز بالعرض.",
+                "صفحات المصحف تأخذ أكبر خط يطابق المطبوع سطراً بسطر تلقائياً.",
                 color = palette.textSecondary,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -1023,6 +1097,18 @@ private fun ReadingSettingsSheet(viewModel: NoorMainViewModel, palette: NoorPale
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("صفحتان متقابلتان بالعرض", color = palette.text, style = MaterialTheme.typography.titleSmall)
+                    Text("اقلب الجهاز بالعرض فيُفتح المصحف كالكتاب. أغلقها لتقرأ صفحة واحدة بخط كبير", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(
+                    checked = settings.twoPages,
+                    onCheckedChange = viewModel::setTwoPages,
+                    colors = SwitchDefaults.colors(checkedThumbColor = palette.background, checkedTrackColor = palette.accent),
+                    modifier = Modifier.testTag("two_pages_switch")
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("مصحف التجويد الملوّن", color = palette.text, style = MaterialTheme.typography.titleSmall)

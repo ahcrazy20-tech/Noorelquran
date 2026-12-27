@@ -37,6 +37,8 @@ data class NoorSettings(
     val tajweedColors: Boolean = false,
     /** Also colour natural madd (2 counts) on the mushaf page. Off: it paints almost every word. */
     val naturalMadd: Boolean = false,
+    /** A phone held sideways shows two facing pages. */
+    val twoPages: Boolean = true,
     /** Keep the screen awake while the mushaf is open. */
     val keepScreenOn: Boolean = true,
     val reciterId: String = "ar.alafasy",
@@ -107,6 +109,7 @@ class NoorPreferences private constructor(context: Context) {
             showTafsirByDefault = prefs.getBoolean("show_tafsir", d.showTafsirByDefault),
             tajweedColors = prefs.getBoolean("tajweed", d.tajweedColors),
             naturalMadd = prefs.getBoolean("natural_madd", d.naturalMadd),
+            twoPages = prefs.getBoolean("two_pages", d.twoPages),
             keepScreenOn = prefs.getBoolean("keep_screen_on", d.keepScreenOn),
             reciterId = prefs.getString("reciter", null) ?: d.reciterId,
             playbackSpeed = prefs.getFloat("speed", d.playbackSpeed),
@@ -138,6 +141,7 @@ class NoorPreferences private constructor(context: Context) {
             putBoolean("show_tafsir", s.showTafsirByDefault)
             putBoolean("tajweed", s.tajweedColors)
             putBoolean("natural_madd", s.naturalMadd)
+            putBoolean("two_pages", s.twoPages)
             putBoolean("keep_screen_on", s.keepScreenOn)
             putString("reciter", s.reciterId)
             putFloat("speed", s.playbackSpeed)

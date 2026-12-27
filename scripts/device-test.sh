@@ -8,12 +8,17 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; esac
 
 crashes() {
   echo "== crashes =="
   adb logcat -b crash -d | head -60
   adb logcat -b crash -d | grep -q "$PKG" && { echo "::error::the app crashed"; FAIL=1; }
+  # "isn't responding": what the main thread was waiting for.
+  for F in $(adb shell "grep -l 'Cmd line: $PKG' /data/anr/* 2>/dev/null"); do
+    echo "::error::the app stopped responding ($F)"; FAIL=1
+    adb shell cat "$F" | grep -A45 '^"main"' | head -60
+  done
   adb shell dumpsys activity exit-info $PKG | grep -E 'reason|description' | head -10
   exit $FAIL
 }
@@ -82,6 +87,9 @@ fresh; open cinema 15
 R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"
 adb logcat -d | grep -A45 -E "Playback error|ExoPlayerImplInternal" | cut -c1-220 | head -70
 echo "$R" | grep -q "PLAYING" || { echo "::error::nothing plays: stopping here"; exit 1; }
+# Opened again while it recites: the process lives on, the screen is made anew.
+P=$(adb shell pidof $PKG); adb shell am start -W --activity-clear-task -n $PKG/com.example.MainActivity --es open_tab cinema | grep -E 'TotalTime|Error'; sleep 6
+[ "$P" = "$(adb shell pidof $PKG)" ] || { echo "::error::the app closed when it was opened again during a recitation"; FAIL=1; }
 shot c1_cinema; sleep 4; shot c2_cinema; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2; shot c3_cinema_paused; alive cinema
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell input keyevent KEYCODE_BACK
 
@@ -110,7 +118,7 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 fi
 [ "$ONLY" = story ] && crashes
 
-if [ "$ONLY" != haram ]; then
+if [ -z "$ONLY" ] || [ "$ONLY" = mosque ]; then
 echo "== the mosque =="
 # The emulator draws in software: give the hall time to be baked.
 adb shell settings put system accelerometer_rotation 0
@@ -130,7 +138,27 @@ adb logcat -d -s Mosque:* | grep -qE "The hall (is ready|stays)" || { echo "::er
 adb shell dumpsys gfxinfo $PKG | grep -m3 -E 'Total frames|Janky' ; adb shell dumpsys meminfo $PKG | grep -E 'TOTAL PSS|EGL|GL mtrack|Graphics'
 adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_MEDIA_STOP; alive mosque_closed
 fi
-[ "$ONLY" = mosque ] && crashes
+# Both tags in one message: the mosque, then the Haram.
+[ "$ONLY" = mosque ] && case "$MESSAGE" in *"[device: haram]"*) ONLY=haram;; *) crashes;; esac
+
+echo "== the sheets of the mushaf =="
+if [ -z "$ONLY" ] || [ "$ONLY" = book ]; then
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
+fresh; open mushaf 5; shot p0_page
+# A slow finger, photographed while it still holds the sheet: from the lower corner, then the upper one.
+held() { adb shell input swipe $2 $3 $4 $5 6000 & sleep "$6"; shot "$1"; wait $!; sleep 2; }
+held p1_lifted 150 1500 900 1350 1.5; held p2_rolling 150 1500 1000 1300 4; shot p3_turned; held p4_upper 150 850 900 950 3; held p5_back 900 1400 150 1400 3
+adb shell settings put system user_rotation 1; sleep 7; shot p6_open_book; alive open_book
+SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); LW=${SIZE#*x}; LH=${SIZE%x*}
+held p7_book_rolling $((LW * 24 / 100)) $((LH * 75 / 100)) $((LW * 75 / 100)) $((LH * 65 / 100)) 3; shot p8_book_turned
+held p9_book_landing $((LW * 24 / 100)) $((LH * 25 / 100)) $((LW * 85 / 100)) $((LH * 35 / 100)) 5
+held pa_book_back $((LW * 75 / 100)) $((LH * 70 / 100)) $((LW * 25 / 100)) $((LH * 60 / 100)) 3; alive book_turned
+adb shell input tap $((LW / 2 + LW * 12 / 100)) $((LH * 4 / 100)); sleep 2; shot pb_book_bar
+adb shell settings put system user_rotation 0; sleep 5; shot pc_upright; alive book_closed
+adb logcat -d -s Mushaf:* | tail -4
+adb logcat -d -s Mushaf:* | grep -q "mushaf bend" || { echo "::error::the sheets of the mushaf stay flat"; FAIL=1; }
+fi
+[ "$ONLY" = book ] && crashes
 
 echo "== the Haram =="
 way() { adb logcat -d -s Haram:* | grep -c "On the way: $1"; }
