@@ -97,8 +97,8 @@ P=$(adb shell pidof $PKG); adb shell am start -W --activity-clear-task -n $PKG/c
 shot c1_cinema; sleep 4; shot c2_cinema; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2; shot c3_cinema_paused; alive cinema
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell input keyevent KEYCODE_BACK
 
-# Is this text on screen?
-on() { adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /sdcard/w.xml | grep -q "$1"; }
+# Is this text on screen? The dump writes emoji as numbers, so the one in front is left out.
+on() { adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /sdcard/w.xml | grep -q "${1#* }"; }
 
 # Two sections that the story check runs as well.
 story_page() {
