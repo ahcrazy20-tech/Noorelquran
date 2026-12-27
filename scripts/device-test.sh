@@ -93,9 +93,37 @@ P=$(adb shell pidof $PKG); adb shell am start -W --activity-clear-task -n $PKG/c
 shot c1_cinema; sleep 4; shot c2_cinema; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2; shot c3_cinema_paused; alive cinema
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell input keyevent KEYCODE_BACK
 
+# Is this text on screen?
+on() { adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /sdcard/w.xml | grep -q "$1"; }
+
+# Two sections that the story check runs as well.
+story_page() {
+echo "== a story of the Quran =="
+open stories 3; for i in 1 2 3 4 5 6; do on "🌊 موسى" && break; adb shell input swipe 540 1700 540 900 400; sleep 2; done; tap "🌊 موسى"; shot q1_story; tap "▶ اسمع"; sleep 14; shot q2_story_playing
+R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"
+echo "$R" | grep -q PLAYING && echo "$R" | grep -q "القصص" || { echo "::error::the story is not playing"; FAIL=1; }
+adb shell input keyevent KEYCODE_MEDIA_STOP; alive stories
+}
+ayat_video() {
+echo "== a video of the ayat =="
+which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+open studio 12; shot v3_studio; tap "اعمل الفيديو"; shot v4_working
+VIDEO=; T0=$(date +%s)
+for i in $(seq 1 60); do
+  sleep 5; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 mp4 | tr -d '\r')
+  [ -n "$VIDEO" ] && break
+done
+echo "exported in $(( $(date +%s) - T0 ))s: $VIDEO"; sleep 3; shot v5_done; alive studio
+if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/v.mp4; then
+  ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,avg_frame_rate,nb_frames,duration,sample_rate -of compact /tmp/v.mp4
+  ffmpeg -v error -i /tmp/v.mp4 -f null - 2>&1 | head -5
+  ffmpeg -hide_banner -i /tmp/v.mp4 -af volumedetect,silencedetect=n=-45dB:d=0.4 -vn -f null - 2>&1 | grep -E 'mean_volume|max_volume|silence_'
+  for t in 1 4 8; do ffmpeg -v error -ss $t -i /tmp/v.mp4 -frames:v 1 -y "$OUT/v6_frame_$t.png"; done
+else echo "::error::no video was made"; FAIL=1; adb logcat -d | grep -iE 'studio|codec|EGL|muxer' | tail -30; fi
+}
+
 if [ -z "$ONLY" ] || [ "$ONLY" = story ]; then
 echo "== the stories as films =="
-on() { adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /sdcard/w.xml | grep -q "$1"; }
 seen() { for i in $(seq 1 "$2"); do adb logcat -d -s Story:* | grep -q "On screen: $1" && return; sleep 3; done; echo "::error::the film never showed: $1"; FAIL=1; }
 # Errors are read from the log; their dialogs would only cover the screen.
 adb shell settings put global hide_error_dialogs 1
@@ -115,11 +143,12 @@ echo "saved in $(( $(date +%s) - T0 ))s: $VIDEO"; sleep 3; shot f_saved; alive s
 which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
 if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/story.mp4; then
   ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,avg_frame_rate -of compact /tmp/story.mp4
+  adb shell rm "/sdcard/Movies/NoorAlMurattil/$VIDEO"
   for t in 2 5; do ffmpeg -v error -ss $t -i /tmp/story.mp4 -frames:v 1 -y "$OUT/f_video_$t.png"; done
 else echo "::error::the story was not saved"; FAIL=1; adb logcat -d | grep -iE 'studio|codec|EGL|muxer|Story' | tail -30; fi
 adb shell input keyevent KEYCODE_BACK; sleep 1
 fi
-[ "$ONLY" = story ] && crashes
+[ "$ONLY" = story ] && { story_page; ayat_video; crashes; }
 
 if [ -z "$ONLY" ] || [ "$ONLY" = mosque ]; then
 echo "== the mosque =="
@@ -222,11 +251,7 @@ adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell input keyevent KEYCO
 adb shell dumpsys activity exit-info $PKG | grep -E "reason|description" | head -4
 fresh; alive sky
 
-echo "== a story of the Quran =="
-open stories 3; adb shell input swipe 540 1700 540 700 300; sleep 1; tap "🌊 موسى"; shot q1_story; tap "▶ اسمع"; sleep 14; shot q2_story_playing
-R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"
-echo "$R" | grep -q PLAYING && echo "$R" | grep -q "القصص" || { echo "::error::the story is not playing"; FAIL=1; }
-adb shell input keyevent KEYCODE_MEDIA_STOP; alive stories
+story_page
 
 echo "== hajj counter =="
 open hajj 3; for k in 1 2 3; do adb shell input swipe 540 1700 540 1000 300; sleep 1; done; shot j0_hajj_steps
@@ -253,21 +278,7 @@ R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=Play
 echo "$R" | grep -q PLAYING && echo "$R" | grep -q "نعينع" || { echo "::error::the new reciter is not playing"; FAIL=1; }
 adb shell input keyevent KEYCODE_MEDIA_STOP; sleep 1
 
-echo "== a video of the ayat =="
-which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
-open studio 12; shot v3_studio; tap "اعمل الفيديو"; shot v4_working
-VIDEO=; T0=$(date +%s)
-for i in $(seq 1 60); do
-  sleep 5; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 mp4 | tr -d '\r')
-  [ -n "$VIDEO" ] && break
-done
-echo "exported in $(( $(date +%s) - T0 ))s: $VIDEO"; sleep 3; shot v5_done; alive studio
-if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/v.mp4; then
-  ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,avg_frame_rate,nb_frames,duration,sample_rate -of compact /tmp/v.mp4
-  ffmpeg -v error -i /tmp/v.mp4 -f null - 2>&1 | head -5
-  ffmpeg -hide_banner -i /tmp/v.mp4 -af volumedetect,silencedetect=n=-45dB:d=0.4 -vn -f null - 2>&1 | grep -E 'mean_volume|max_volume|silence_'
-  for t in 1 4 8; do ffmpeg -v error -ss $t -i /tmp/v.mp4 -frames:v 1 -y "$OUT/v6_frame_$t.png"; done
-else echo "::error::no video was made"; FAIL=1; adb logcat -d | grep -iE 'studio|codec|EGL|muxer' | tail -30; fi
+ayat_video
 
 echo "== cinema =="
 # Leave the page first, so that its video is not cut off while it plays.
