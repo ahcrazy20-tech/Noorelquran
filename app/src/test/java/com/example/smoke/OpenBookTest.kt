@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.MainActivity
 import com.example.data.prefs.NoorPreferences
 import com.example.ui.screens.PageCurl
+import androidx.compose.ui.semantics.getOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,6 +69,16 @@ class OpenBookTest {
         assertTrue(PageCurl.shape(0.4f, leaf, height, 0.1f, true).tilt < 0f)
     }
 
+    /** What is on every window, for the message of a failure. */
+    private fun onScreen(): String {
+        val all = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+        return all.mapNotNull { n ->
+            val tag = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+            val text = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("") { it.text }?.take(40)
+            if (tag == null && text == null) null else "${tag.orEmpty()}:${text.orEmpty()}@${n.boundsInRoot}"
+        }.take(80).joinToString("\n")
+    }
+
     @Test
     fun aPhoneHeldSidewaysOpensTwoFacingPages() {
         fun there(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -79,7 +90,11 @@ class OpenBookTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(20_000) { there("nav_mushaf") }
         compose.onNodeWithTag("nav_mushaf").performClick()
-        compose.waitUntil(20_000) { there("mushaf_open_book") && there("mushaf_page_49") && there("mushaf_page_50") }
+        try {
+            compose.waitUntil(20_000) { there("mushaf_open_book") && there("mushaf_page_49") && there("mushaf_page_50") }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("The book did not open. ${prefs.current}\nOn screen: ${onScreen()}", e)
+        }
         // The whole screen belongs to the book.
         assertTrue(!there("nav_mushaf"))
         // The right-hand page is the odd one.
