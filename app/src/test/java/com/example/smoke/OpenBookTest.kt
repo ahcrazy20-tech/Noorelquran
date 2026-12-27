@@ -26,7 +26,17 @@ import kotlin.math.sin
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w832dp-h384dp-land")
 class OpenBookTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    /** A coroutine that failed in an earlier test is reported by the next Compose test, without saying what it was. */
+    @get:Rule(order = 0) val leaks = org.junit.rules.TestRule { base, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() = try { base.evaluate() } catch (e: Throwable) {
+                e.suppressed.firstOrNull()?.let { throw AssertionError("Failed in an earlier test: ${it.stackTraceToString().take(4000)}", e) }
+                throw e
+            }
+        }
+    }
+
+    @get:Rule(order = 1) val compose = createEmptyComposeRule()
 
     @Test
     fun theSheetFollowsTheFingerAndLands() {
@@ -34,10 +44,14 @@ class OpenBookTest {
         val height = 1000f
         listOf(true, false).forEach { two ->
             var before = Float.MAX_VALUE
+            var held = Float.MAX_VALUE
             for (i in 0..200) {
                 val s = PageCurl.shape(i / 200f, leaf, height, 0.9f, two)
-                assertTrue("the fold goes back at $i", s.fold <= before + 0.5f)
-                before = s.fold
+                // The outer edge of the roll and the held edge of the sheet never go back.
+                assertTrue("the roll goes back at $i", s.fold + s.radius <= before + 0.5f)
+                before = s.fold + s.radius
+                assertTrue("the sheet goes back at $i", 2 * s.fold + PI.toFloat() * s.radius <= held + 0.5f)
+                held = 2 * s.fold + PI.toFloat() * s.radius
                 // The binding stays in place: the fold never crosses it at the far corner.
                 assertTrue("torn at $i", s.fold <= 0f || abs(sin(s.tilt)) * height * 0.9f <= s.fold)
             }
