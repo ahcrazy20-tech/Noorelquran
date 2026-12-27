@@ -3,6 +3,7 @@ package com.example.ui.studio
 import android.app.ActivityManager
 import android.content.Context
 import android.opengl.GLSurfaceView
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,10 +59,10 @@ internal fun FilmView(
                     setEGLContextClientVersion(3)
                     setEGLConfigChooser(8, 8, 8, 0, 0, 0)
                     preserveEGLContextOnPause = true
-                    var limit = StoryRenderer.FULL
+                    var limit = renderer.size
                     fun narrow() {
                         val short = minOf(width, height)
-                        if (short > limit) holder.setFixedSize(width * limit / short, height * limit / short)
+                        if (short > limit) holder.setFixedSize(width * limit / short, height * limit / short) else if (short > 0) holder.setSizeFromLayout()
                     }
                     addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) narrow() }
                     renderer.onReady = { ok -> post { if (!ok) drawn = false } }
@@ -75,7 +76,7 @@ internal fun FilmView(
         )
         SceneView(if (drawn) null else instead, null, timeline, caption, highlight, Modifier.fillMaxSize(), onFrame = { ms ->
             lookAt(ms)?.let { look -> renderer.look = look; if (!drawn) instead = look.world.instead }
-            if (drawn) surface?.requestRender()
+            if (drawn && SystemClock.uptimeMillis() >= renderer.due) surface?.requestRender()
         }, clock)
     }
     DisposableEffect(surface, lifecycle) {

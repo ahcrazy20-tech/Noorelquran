@@ -7,6 +7,7 @@ import com.example.mushaf.Quran
 import com.example.stories.FilmReel
 import com.example.stories.Stories
 import com.example.stories.StoryFilm
+import com.example.stories.StoryRenderer
 import com.example.stories.World
 import com.example.studio.AyahTimeline
 import org.junit.Assert.assertEquals
@@ -81,5 +82,18 @@ class StoryFilmTest {
         while (!reel.step(1 / 30f)) { frames++; assertTrue(frames < 40) }
         assertEquals(World.NILE, reel.look!!.world)
         assertEquals(0f, reel.fade)
+    }
+
+    @Test
+    fun everyPhoneSettlesOnASizeItCanDraw() {
+        // What a picture with a short side of 300 takes, from the newest phones to one that draws in software.
+        for (at300 in listOf(.3f, 1f, 3f, 12f, 40f, 1500f)) {
+            fun ms(size: Int) = .4f + at300 * size * size / 90_000f
+            var size = 300
+            repeat(4) { size = StoryRenderer.fit(size, ms(size)) }
+            assertEquals("still changing at $at300", size, StoryRenderer.fit(size, ms(size)))
+            assertTrue(size == 160 || ms(size) <= 16f)
+        }
+        assertEquals(900, StoryRenderer.fit(300, .5f))
     }
 }

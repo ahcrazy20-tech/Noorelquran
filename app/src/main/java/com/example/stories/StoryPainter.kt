@@ -104,7 +104,7 @@ class StoryRenderer(context: Context) : GLSurfaceView.Renderer {
     /** Written by the screen on every frame. */
     @Volatile var look: Look? = null
     var onReady: (Boolean) -> Unit = {}
-    /** Asks for a smaller picture, with its short side this long. */
+    /** Asks for a picture of another size, with its short side this long. */
     var onSize: (Int) -> Unit = {}
 
     private val painter = StoryPainter(context)
@@ -116,28 +116,40 @@ class StoryRenderer(context: Context) : GLSurfaceView.Renderer {
     private var told = false
     private var frames = 0
     private var spent = 0L
-    private var size = FULL
+    private var changes = 0
+
+    /** The short side of the picture asked for. What one film learns, the next starts from. */
+    val size: Int get() = known
+
+    /** When the next picture may be asked for: a phone that is slow at them gets time for everything else. */
+    @Volatile var due = 0L
+        private set
+    private var cost = 0L
 
     /** Empty frames still to be shown: the app's main thread waits for the first one, and building a world takes a while. */
     private var blank = 0
+    private var waited = 0
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) { painter.begin(); blank = 3; broken = false; told = false; frames = 0 }
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) { painter.begin(); blank = 3; broken = false; told = false; frames = 0; changes = 0 }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) { width = w; height = h; frames = 0 }
 
     override fun onDrawFrame(gl: GL10?) {
         val now = SystemClock.uptimeMillis()
-        val dt = (now - last).coerceIn(0L, 200L) / 1000f
+        val dt = (now - last).coerceIn(0L, 500L) / 1000f
         last = now
+        // The surface may still be at full size, which a slow phone could spend seconds on.
+        if (blank == 1 && min(width, height) > size + 2 && waited++ < 30) blank++
         if (blank > 0) { blank--; GLES30.glClearColor(0f, 0f, 0f, 1f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT); return }
         look?.let(reel::aim)
-        if (reel.step(dt)) { frames = 0; Log.i(StoryPainter.TAG, "On screen: ${reel.look?.world}") }
+        if (reel.step(dt)) { frames = 0; changes = 0; Log.i(StoryPainter.TAG, "On screen: ${reel.look?.world}") }
         if (broken || reel.look == null) { GLES30.glClearColor(0f, 0f, 0f, 1f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT); return }
         try {
             painter.prepare(reel.look!!.world)
             val from = SystemClock.elapsedRealtimeNanos()
             painter.draw(reel, width, height)
             measure(from)
+            due = if (cost > 40) SystemClock.uptimeMillis() + min(cost * 2, 1500L) else 0L
         } catch (e: Exception) {
             Log.w(StoryPainter.TAG, "This phone cannot draw the story", e)
             broken = true
@@ -149,7 +161,10 @@ class StoryRenderer(context: Context) : GLSurfaceView.Renderer {
         if (!told && frames >= 2) { told = true; onReady(true) }
     }
 
-    /** Times a few frames of every world and asks for a smaller picture until one takes [BUDGET] or less. */
+    /**
+     * Times a few frames of every world and asks for the size this phone can draw in [BUDGET]. It starts
+     * small, so that no phone is ever stuck on one huge picture.
+     */
     private fun measure(from: Long) {
         frames++
         if (frames > 6) return
@@ -160,19 +175,25 @@ class StoryRenderer(context: Context) : GLSurfaceView.Renderer {
         if (frames == 6 || (frames == 2 && ns > 150_000_000L)) {
             frames = 6
             val ms = spent / 1e6f
+            cost = ms.toLong()
             Log.i(StoryPainter.TAG, "${reel.look?.world}: ${width}x$height in ${ms.toInt()} ms")
-            if (ms > BUDGET && size > SMALLEST) {
-                size = (min(size, min(width, height)) * sqrt(BUDGET * .8f / ms)).toInt().coerceIn(SMALLEST, FULL)
-                onSize(size)
-            }
+            val now = min(size, min(width, height))
+            val fit = fit(now, ms)
+            if (fit != now && changes < 4) { changes++; known = fit; onSize(fit) }
         }
     }
 
     companion object {
         const val FULL = 900
-        private const val SMALLEST = 240
+        private const val START = 300
+        private const val SMALLEST = 160
+        @Volatile private var known = START
         /** Thirty pictures a second, with time left for the phone to stay cool. */
         private const val BUDGET = 16f
+
+        /** The size to go to from [now], where a picture takes [ms]. The same one when it is right already. */
+        internal fun fit(now: Int, ms: Float): Int =
+            if (ms in BUDGET * .4f..BUDGET) now else (now * sqrt(BUDGET * .8f / ms.coerceAtLeast(.1f))).toInt().coerceIn(SMALLEST, FULL)
     }
 }
 
@@ -211,7 +232,7 @@ class StoryShot(private val context: Context, private val lookAt: (Long) -> Look
             painter.prepare(l.world)
             (0 until 3).minOf { val t = SystemClock.elapsedRealtimeNanos(); painter.draw(test, w, h); painter.settle(); SystemClock.elapsedRealtimeNanos() - t }
         } ?: 0L
-        val short = (TRIAL * sqrt(PER_FRAME / (worst / 1e6f).coerceAtLeast(.1f))).toInt().coerceIn(240, 1080)
+        val short = (TRIAL * sqrt(PER_FRAME / (worst / 1e6f).coerceAtLeast(.1f))).toInt().coerceIn(160, 1080)
         Log.i(StoryPainter.TAG, "Saving at $short: ${looks.size} worlds, the slowest ${worst / 1_000_000} ms at $TRIAL")
         canvas(short)
         reel.aim(lookAt(0)); reel.step(0f)

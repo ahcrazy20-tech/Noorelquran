@@ -624,7 +624,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     }
     if (showMosque) com.example.ui.mosque.MosqueScreen(viewModel, onClose = { showMosque = false })
     val film by viewModel.storyFilm.collectAsState()
-    film?.let { (key, part) -> androidx.compose.runtime.key(key) { com.example.ui.library.StoryCinema(viewModel, key, part, onClose = { viewModel.storyFilm.value = null }) } }
+    film?.let { (key, part) -> androidx.compose.runtime.key(key, part) { com.example.ui.library.StoryCinema(viewModel, key, part, onClose = { viewModel.storyFilm.value = null }) } }
     if (showHaram) com.example.ui.haram.HaramScreen(viewModel, onUmrah = { showHaram = false; go("umrah") }, onClose = { showHaram = false })
     if (showCinema) com.example.ui.studio.CinemaScreen(viewModel, onClose = { showCinema = false })
 }
