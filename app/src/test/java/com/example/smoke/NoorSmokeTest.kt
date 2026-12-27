@@ -58,6 +58,9 @@ class NoorSmokeTest {
 
     @Test
     fun everyScreenOpens() {
+        // Robolectric does not run the player's service: say so to the app instead of handing it a null one.
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, com.example.playback.QuranPlaybackService::class.java))
         // First launch shows the dedication intro; entering must open the main app.
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()

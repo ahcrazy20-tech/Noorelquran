@@ -35,8 +35,8 @@ vec4 ayah(vec2 u, float blur) {
 float glow(vec2 u) {
     float s = 0.0;
     for (int i = 0; i < 12; i++) {
-        float a = float(i) * 2.39996, r = sqrt(float(i) + .5) * .034;
-        s += ayah(u + vec2(cos(a), sin(a) / uPanelTall) * r, 4.0).a;
+        float a = float(i) * 2.39996, r = sqrt(float(i) + .5) * .042;
+        s += ayah(u + vec2(cos(a), sin(a) / uPanelTall) * r, 5.0).a;
     }
     return s / 12.0;
 }
