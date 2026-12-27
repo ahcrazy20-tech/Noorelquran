@@ -147,7 +147,7 @@ object AgentParser {
         if (!daily && (days.isEmpty() || " كل " !in t)) return null
         if (listOf(" شغل ", " شغلي ", " شغللي ", " سمعني ", " تشغل ", " يشتغل ").none { it in t }) return null
         // Each "سورة" starts a new name, so «سورة يس وسورة الملك» are two.
-        val parts = raw.split(Regex("سور[ةه]\\s+")).drop(1).mapNotNull { (voice.parse("افتح سورة " + it.trim().split(Regex("\\s+")).take(2).joinToString(" ")) as? VoiceCommand.OpenSurah)?.surah }
+        val parts = raw.split(Regex("سور[ةه]\\s+")).drop(1).mapNotNull { surahNamed(it.trim().split(Regex("\\s+")).take(2).joinToString(" ")) }
         val surahs = parts.ifEmpty { listOfNotNull(surahIn(raw)) }.distinct()
         if (surahs.isEmpty() || surahs.size > 10) return null
         // The reciter is what follows "بصوت", so that a surah's name is never taken for a voice.
@@ -191,7 +191,14 @@ object AgentParser {
             val t = " " + ArabicText.normalize(raw) + " "
             return when { " الكهف " in t || " بالكهف " in t -> 18; " تبارك " in t || " بتبارك " in t -> 67; else -> null }
         }
-        return (voice.parse("افتح سورة $named") as? VoiceCommand.OpenSurah)?.surah
+        return surahNamed(named)
+    }
+
+    /** The surah that [words] begin with. A word such as "بصوت" after the name makes it a request to play. */
+    private fun surahNamed(words: String): Int? = when (val c = voice.parse("افتح سورة $words")) {
+        is VoiceCommand.OpenSurah -> c.surah
+        is VoiceCommand.PlaySurah -> c.surah
+        else -> null
     }
 
     /** "الساعة ٩ ونص بالليل" → 21:30. */
