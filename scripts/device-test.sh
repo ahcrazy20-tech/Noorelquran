@@ -109,7 +109,14 @@ adb logcat -d -s Mosque:* | grep -q "The hall can be seen" || { echo "::error::t
 R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m1 -E 'state=PlaybackState'); echo "$R" | grep -q PLAYING && echo "recited in the mosque" || { echo "::error::no recitation in the mosque"; FAIL=1; }
 adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 1; adb shell input tap 540 700; sleep 2; shot x3_controls
 for p in "🌌 الصحن" "✨ وسط المسجد"; do tap "$p"; sleep 40; adb shell input tap 540 700; sleep 3; shot "x4_${#p}"; adb shell input tap 540 700; sleep 2; done
-adb shell input swipe 200 2020 900 2020 300; sleep 1; tap "الليل"; sleep 40; adb shell input tap 540 700; sleep 2; shot x5_night
+# A slow emulator may miss a swipe or a tap: bring the button into view first, then press it.
+for i in 1 2 3 4; do
+  adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; W=$(adb shell cat /sdcard/w.xml)
+  echo "$W" | grep -q 'text="الليل"' && break
+  echo "$W" | grep -q 'text="الظهر"' || { adb shell input tap 540 700; sleep 2; }
+  adb shell input swipe 200 2020 900 2020 300; sleep 2
+done
+tap "الليل"; sleep 40; adb shell input tap 540 700; sleep 2; shot x5_night
 adb shell input swipe 300 1200 900 1200 400; sleep 4; shot x6_turned; adb shell input swipe 540 900 540 1700 400; sleep 4; shot x7_up; alive mosque
 for i in $(seq 1 15); do adb logcat -d -s Mosque:* | grep -qE "The hall (is ready|stays)" && break; sleep 10; done
 adb logcat -d -s Mosque:* | tail -4; shot x8_sharp
