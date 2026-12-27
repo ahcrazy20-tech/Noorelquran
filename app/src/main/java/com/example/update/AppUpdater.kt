@@ -49,6 +49,7 @@ object AppUpdater {
 
     /** Returns the newest release if it is newer than the installed app, else null. */
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
+        if (BuildConfig.STORE) return@withContext null // Google Play updates that build.
         val req = Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").build()
         http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw IllegalStateException("تعذر الاتصال بخادم التحديثات (${r.code})")

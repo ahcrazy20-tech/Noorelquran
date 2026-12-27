@@ -9,6 +9,10 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+// The build for Google Play: gradle bundleRelease -Pstore=true. Without it, the build is the one on GitHub,
+// which updates itself.
+val storeBuild = providers.gradleProperty("store").orNull == "true"
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -20,6 +24,8 @@ android {
     // CI builds get an ever-increasing versionCode so in-app updates install over the old version.
     versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 3
     versionName = "9.1"
+
+    buildConfigField("boolean", "STORE", storeBuild.toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -41,6 +47,10 @@ android {
       keyPassword = "android"
     }
   }
+
+  // The licences are shown inside the app, as they ask.
+  sourceSets.getByName("main").assets.srcDir(rootProject.file("licenses"))
+  if (storeBuild) sourceSets.getByName("release").manifest.srcFile("src/store/AndroidManifest.xml")
 
   buildTypes {
     release {

@@ -384,7 +384,8 @@ private fun AiChatScreen(
                     onRegenerate = { aiViewModel.regenerateLast(contextToSend, refSurah, refAyah) },
                     onOpenAyah = { s, a -> mainViewModel.openAyah(s, a); mainViewModel.navigate("MUSHAF") },
                     onConfirm = { aiViewModel.confirmActions(message.id) },
-                    onDecline = { aiViewModel.declineActions(message.id) }
+                    onDecline = { aiViewModel.declineActions(message.id) },
+                    onReported = { aiViewModel.hideReported(message.id) }
                 )
             }
         }
@@ -459,7 +460,9 @@ private fun AiChatScreen(
 }
 
 @Composable
-private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswer: Boolean, onRegenerate: () -> Unit, onOpenAyah: (Int, Int) -> Unit = { _, _ -> }, onConfirm: () -> Unit = {}, onDecline: () -> Unit = {}) {
+private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswer: Boolean, onRegenerate: () -> Unit, onOpenAyah: (Int, Int) -> Unit = { _, _ -> }, onConfirm: () -> Unit = {}, onDecline: () -> Unit = {}, onReported: () -> Unit = {}) {
+    var reporting by remember(message.id) { mutableStateOf(false) }
+    if (reporting) ReportAnswerDialog(message.text, message.modelLabel, palette, onDismiss = { reporting = false }, onReported = onReported)
     val clipboard = LocalClipboardManager.current
     val shape = if (message.isUser) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (message.isUser) Arrangement.Start else Arrangement.End) {
@@ -473,6 +476,8 @@ private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswe
         ) {
             if (message.isUser) {
                 Text(message.text, color = palette.text, style = MaterialTheme.typography.bodyLarge)
+            } else if (message.reported) {
+                Text("بلّغت عن الرد ده، فاتخفى من المحادثة.", color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("ai_reported"))
             } else if (message.text.isBlank() && message.isStreaming) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), color = palette.accent, strokeWidth = 2.dp)
@@ -498,6 +503,7 @@ private fun ChatBubble(message: AiChatMessage, palette: NoorPalette, isLastAnswe
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(message.modelLabel.orEmpty(), style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         TextButton(onClick = { clipboard.setText(AnnotatedString(message.text)) }) { Text("نسخ", style = MaterialTheme.typography.labelSmall, color = palette.accent) }
+                        TextButton(onClick = { reporting = true }, modifier = Modifier.testTag("ai_report")) { Text("بلّغ", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary) }
                         if (isLastAnswer) TextButton(onClick = onRegenerate) { Text("إجابة أخرى", style = MaterialTheme.typography.labelSmall, color = palette.accent) }
                     }
                 }
@@ -528,6 +534,11 @@ private fun ActionsCard(message: AiChatMessage, palette: NoorPalette, onConfirm:
 @Composable
 private fun InsightCard(state: AiInsightState.Success, palette: NoorPalette, onClose: () -> Unit) {
     val insight = state.insight
+    var reporting by remember(insight) { mutableStateOf(false) }
+    if (reporting) ReportAnswerDialog(
+        listOf(insight.ayahReference, insight.coreMeaning, insight.tajweedRules.joinToString("\n"), insight.practicalAction, insight.memorizationTip).filter { it.isNotBlank() }.joinToString("\n\n"),
+        insight.modelLabel, palette, onDismiss = { reporting = false }, onReported = onClose
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -548,6 +559,7 @@ private fun InsightCard(state: AiInsightState.Success, palette: NoorPalette, onC
         InsightSection("نصيحة للحفظ", insight.memorizationTip, palette)
         if (insight.relatedAyat.isNotEmpty()) InsightSection("آيات ذات صلة", insight.relatedAyat.joinToString("\n") { "• $it" }, palette)
         insight.modelLabel?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, modifier = Modifier.padding(top = 8.dp)) }
+        TextButton(onClick = { reporting = true }) { Text("بلّغ عن الرد", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary) }
     }
 }
 

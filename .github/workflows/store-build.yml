@@ -1,0 +1,41 @@
+name: Google Play build
+
+# Builds the bundle for Google Play and checks what must not be in it. It uploads nothing to any store.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "claude/**" ]
+    paths: [ "app/src/store/**", "app/src/main/AndroidManifest.xml", "app/build.gradle.kts", ".github/workflows/store-build.yml" ]
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      # Google Play refuses this debug key. A real upload needs its own secret key, given as KEYSTORE_PATH.
+      - name: Decode debug keystore
+        run: base64 -d debug.keystore.base64 > debug.keystore
+      - uses: gradle/actions/setup-gradle@v3
+      - name: Build the store bundle
+        run: gradle bundleRelease assembleRelease -Pstore=true
+      - name: Check the permissions of the store build
+        run: |
+          ls -la app/build/outputs/bundle/release
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump permissions app/build/outputs/apk/release/app-release.apk | tee permissions.txt
+          grep -q 'android.permission.USE_EXACT_ALARM' permissions.txt
+          if grep -E 'REQUEST_INSTALL_PACKAGES|REQUEST_IGNORE_BATTERY_OPTIMIZATIONS|AD_ID' permissions.txt; then
+            echo "::error::a permission Google Play does not accept for this app is in the store build"; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoorAlMurattil-store-bundle
+          path: app/build/outputs/bundle/release/app-release.aab

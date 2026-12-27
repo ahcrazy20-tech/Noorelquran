@@ -3,6 +3,8 @@
     <cloud-backup>
         <!-- The on-device AI model is ~1.6 GB and can be downloaded again. -->
         <exclude domain="file" path="models/" />
+        <!-- The user's own AI keys are not uploaded; moving to a new phone by cable keeps them. -->
+        <exclude domain="sharedpref" path="noor_ai.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="models/" />
