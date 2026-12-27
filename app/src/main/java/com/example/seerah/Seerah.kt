@@ -15,6 +15,9 @@ class SeerahLight(val sun: FloatArray, val sunColor: FloatArray, val skyTop: Flo
     }
 }
 
+/** Kilometres in one degree of latitude. */
+private const val PER_LAT = 110.8
+
 /**
  * A piece of the earth with its measured heights: between which longitudes and latitudes, how many metres a
  * step of the file is, and how much larger than life the heights are drawn.
@@ -33,8 +36,6 @@ enum class Land(
     val long = ((north - south) * PER_LAT).toFloat()
     fun x(lon: Double) = ((lon - (west + east) / 2) * perLon).toFloat()
     fun z(lat: Double) = (-(lat - (south + north) / 2) * PER_LAT).toFloat()
-
-    private companion object { const val PER_LAT = 110.8 }
 }
 
 /** Where the eye is. On the land it looks at a point of the road from a distance; in the mosque it stands. Degrees; [head] goes clockwise from north. */
