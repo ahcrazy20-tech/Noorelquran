@@ -1611,6 +1611,25 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     private fun surahName(n: Int) = surahMeta(n).nameArabic
 
+    // =====================================================================
+    // LIVE CALL (Gemini Live)
+    // =====================================================================
+
+    val live: com.example.live.LiveCall by lazy {
+        com.example.live.LiveCall(app, viewModelScope, object : com.example.live.LiveHost {
+            override fun livePause() { speaker.stop(); if (isPlaying.value) player.pause() }
+            override fun liveResume() = player.resume()
+            override fun liveStop() = player.stop()
+            override val liveReciting: Boolean get() = isPlaying.value
+            override fun liveRun(action: com.example.agent.AgentAction) = com.example.agent.AgentExecutor.run(app, action, this@NoorMainViewModel)
+            override suspend fun liveTafsir(surah: Int, ayah: Int): Pair<String, String>? =
+                tafsirFor(surah, ayah)?.takeIf { it.isNotBlank() }?.let { prefs.current.tafsirSource.arabicName to it }
+            override fun livePrayers(): String? = _prayerDay.value?.let { day ->
+                com.example.domain.Prayer.entries.filter { it.isObligatory }.joinToString("، ") { "${it.arabicName} ${day.today.formatted(it)}" } + ". " + nextPrayerSentence()
+            }
+        })
+    }
+
     private suspend fun executeVoice(cmd: com.example.domain.VoiceCommand): String {
         return when (cmd) {
             is com.example.domain.VoiceCommand.PlaySurah -> {
@@ -2208,6 +2227,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         super.onCleared()
         speech.stop()
         voiceSpeech.stop()
+        live.end()
         if (_khushu.value) com.example.util.KhushuMode.apply(app, false)
     }
 

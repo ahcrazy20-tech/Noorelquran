@@ -80,7 +80,7 @@ private val EXAMPLES = listOf(
 /** "Hey Noor": talk to the app in Egyptian or standard Arabic; it acts and answers by voice. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun VoiceAssistantSheet(viewModel: NoorMainViewModel, palette: NoorPalette, onDismiss: () -> Unit) {
+fun VoiceAssistantSheet(viewModel: NoorMainViewModel, palette: NoorPalette, onLive: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val state by viewModel.voice.collectAsState()
     var typed by remember { mutableStateOf("") }
@@ -154,6 +154,21 @@ fun VoiceAssistantSheet(viewModel: NoorMainViewModel, palette: NoorPalette, onDi
                         .padding(14.dp)
                 )
             }
+
+            Text(
+                "📞 كلّم نور مكالمة مباشرة",
+                color = palette.background,
+                style = MaterialTheme.typography.titleSmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.accent)
+                    .clickable { viewModel.closeVoiceAssistant(); onLive() }
+                    .padding(12.dp)
+                    .testTag("voice_live")
+            )
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
