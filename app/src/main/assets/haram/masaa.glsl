@@ -15,20 +15,20 @@ float hill(vec2 p) {
     float r = noise(q) * .9 + abs(noise(q * 2.3) - .5) * .9 + noise(q * 5.0) * .22;
     return (h * (.55 + .62 * r) + (r - .7) * .35) * smoothstep(-.6, 1.2, e) - .05 * step(e, -.6);
 }
+// One plain loop with one way out: nested loops with early returns came out torn on one driver.
 float hitHill(vec3 o, vec3 d, float far) {
-    for (int k = 0; k < 2; k++) {
-        float z0 = k == 0 ? -11.0 : LONG - 1.0, z1 = k == 0 ? 1.0 : LONG + 11.0;
-        float a = (z0 - o.z) / d.z, b = (z1 - o.z) / d.z, t = max(min(a, b), 0.0), e = min(max(a, b), far);
-        if (t >= e) continue;
-        float s = 0.0;
-        for (int i = 0; i < 56; i++) {
-            vec3 p = o + d * t; float h = p.y - hill(p.xz);
-            if (h < .004 * t + .004 && p.y > .02) return t;
-            s = max(h * .42, .025); t += s;
-            if (t > e || p.y > 6.5 && d.y > 0.0) break;
-        }
+    // Only the hill the ray goes towards can be met, or the one it starts from.
+    bool marwa = d.z > 0.0 ? o.z > 1.0 : o.z > LONG - 1.0;
+    float z0 = marwa ? LONG - 1.0 : -11.0, z1 = marwa ? LONG + 11.0 : 1.0;
+    float a = (z0 - o.z) / d.z, b = (z1 - o.z) / d.z, t = max(min(a, b), 0.0), e = min(max(a, b), far), found = -1.0;
+    for (int i = 0; i < 64; i++) {
+        if (found > 0.0 || t >= e) break;
+        vec3 p = o + d * t; float h = p.y - hill(p.xz);
+        if (h < .004 * t + .004 && p.y > .02) found = t;
+        t += max(h * .42, .025);
+        if (p.y > 6.5 && d.y > 0.0) t = e;
     }
-    return -1.0;
+    return found;
 }
 
 float trace(vec3 o, vec3 d, bool rock, out vec3 n, out int id) {
