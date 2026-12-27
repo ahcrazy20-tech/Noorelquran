@@ -152,14 +152,16 @@ object AgentParser {
         if (surahs.isEmpty() || surahs.size > 10) return null
         // The reciter is what follows "بصوت", so that a surah's name is never taken for a voice.
         val reciter = raw.split(Regex("بصوت|للشيخ|الشيخ"), 2).getOrNull(1)?.let { com.example.data.local.Reciters.namedIn(it) ?: (voice.parse("شغل سورة الفاتحة بصوت $it") as? VoiceCommand.PlaySurah)?.reciterId }
-        val stop = Regex(" (?:لمده|\\S*قفل\\S* بعد|\\S*وقف\\S* بعد|و?تقف بعد) (.*)").find(t)?.let { minutesIn(it.groupValues[1]) } ?: 0
+        // Normalizing drops the digits, and here the minutes matter.
+        val n = " " + Regex("[0-9٠-٩]+|[^0-9٠-٩]+").findAll(raw).joinToString(" ") { p -> if (p.value[0].isDigit()) p.value else ArabicText.normalize(p.value) }.trim() + " "
+        val stop = Regex(" (?:لمده|\\S*قفل\\S* بعد|\\S*وقف\\S* بعد|و?تقف بعد) (.*)").find(n)?.let { minutesIn(it.groupValues[1]) } ?: 0
 
-        val anchor = Regex(" (بعد|قبل|مع) (?:صلاه |اذان )?(\\S+)(?=( .*)?)").findAll(t).firstNotNullOfOrNull { m ->
+        val anchor = Regex(" (بعد|قبل|مع) (?:صلاه |اذان )?(\\S+)(?=( .*)?)").findAll(n).firstNotNullOfOrNull { m ->
             (PRAYERS + (Prayer.SUNRISE to listOf("الشروق"))).firstOrNull { (_, names) -> m.groupValues[2] in names }?.let { Triple(it.first, m.groupValues[1], m.groupValues[3]) }
         }
         if (anchor != null) {
             // «بعد الفجر بنص ساعة»: the minutes stand right after the prayer's name.
-            val said = Regex("^ ب(.*)").find(anchor.third)?.let { minutesIn(it.groupValues[1].split(Regex(" (?=شغل|سمعني|سوره)")).first()) }
+            val said = Regex("^ بـ?(.*)").find(anchor.third)?.let { minutesIn(it.groupValues[1].split(Regex(" (?=شغل|سمعني|سوره)")).first()) }
             val minutes = when (anchor.second) { "مع" -> 0; "قبل" -> -(said ?: 15); else -> said ?: 20 }
             if (minutes !in Routine.OFFSETS) return null
             return Routine("", surahs, anchor.first, minutes, weekDays = days, reciterId = reciter, stopAfter = stop)

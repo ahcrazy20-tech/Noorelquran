@@ -110,6 +110,7 @@ class V7FeaturesTest {
         routine("شغلي سورة الكهف كل جمعة الساعة ١٠ الصبح")!!.let { assertEquals(listOf(18), it.surahs); assertNull(it.prayer); assertEquals(10, it.hour); assertEquals(setOf(Calendar.FRIDAY), it.weekDays) }
         routine("كل يوم قبل المغرب بربع ساعة سمعني سورة الواقعة وسورة الملك")!!.let { assertEquals(listOf(56, 67), it.surahs); assertEquals(-15, it.offset) }
         routine("شغل سورة البقرة كل يوم بعد العصر ووقفها بعد نص ساعة")!!.let { assertEquals(Prayer.ASR, it.prayer); assertEquals(20, it.offset); assertEquals(30, it.stopAfter) }
+        routine("كل يوم بعد العشا بـ ٤٥ دقيقة شغل سورة الملك لمدة ١٠ دقايق")!!.let { assertEquals(Prayer.ISHA, it.prayer); assertEquals(45, it.offset); assertEquals(10, it.stopAfter) }
         // Not a routine: played now, asked about, or only a reminder.
         assertTrue(AgentParser.parse("شغل سورة يس").single() is AgentAction.Play)
         assertNull(routine("هل قراءة سورة يس كل يوم سنة؟"))
