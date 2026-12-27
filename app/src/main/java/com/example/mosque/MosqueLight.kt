@@ -10,9 +10,9 @@ import kotlin.math.sin
 /** Where the listener sits. Metres; z grows towards the qibla, whose wall is at 6. */
 enum class MosqueSpot(val arabicName: String, val glyph: String, val eye: FloatArray, val panel: FloatArray, /** How far up one looks at rest, radians. */ val rest: Float, val outdoors: Boolean) {
     FIRST_ROW("الصف الأول", "🕌", floatArrayOf(0f, 1.3f, -3.6f), floatArrayOf(0f, 2.75f, 3.6f, 2.75f), 0.12f, false),
+    COURT("الصحن", "🌌", floatArrayOf(0f, 1.3f, -47f), floatArrayOf(0f, 6.6f, -39.4f, 2.9f), 0.24f, true),
     NAVE("وسط المسجد", "✨", floatArrayOf(0f, 1.3f, -13.5f), floatArrayOf(0f, 2.8f, -6.2f, 2.8f), 0.12f, false),
-    COLUMNS("بين الأعمدة", "🪟", floatArrayOf(6f, 1.3f, -17f), floatArrayOf(6f, 2.8f, -9.8f, 2.7f), 0.12f, false),
-    COURT("الصحن", "🌌", floatArrayOf(0f, 1.3f, -47f), floatArrayOf(0f, 6.6f, -39.4f, 2.9f), 0.24f, true)
+    COLUMNS("بين الأعمدة", "🪟", floatArrayOf(6f, 1.3f, -17f), floatArrayOf(6f, 2.8f, -9.8f, 2.7f), 0.12f, false)
 }
 
 /** The light in the mosque at one moment, in the units of assets/mosque/scene.glsl. */

@@ -154,7 +154,7 @@ class MosqueAudioProcessor : BaseAudioProcessor() {
         val stepFrames = rate * MosqueSound.stepMs / 1000
         val fall = exp(-1.0 / (rate * 0.09)).toFloat()
         val target = MosqueSound.side
-        val wetTarget = if (MosqueSound.echo) if (MosqueSound.outdoors) 0.30f else 0.46f else 0f
+        val wetTarget = if (MosqueSound.echo) if (MosqueSound.outdoors) 0.17f else 0.24f else 0f
         repeat(frames) {
             val l = inputBuffer.short / 32768f
             val r = if (channels == 2) inputBuffer.short / 32768f else l

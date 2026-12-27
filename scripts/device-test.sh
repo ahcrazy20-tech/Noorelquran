@@ -18,10 +18,11 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell settings put secure immersive_mode_confirmations confirmed
 
+# Tomorrow, because a certificate that was renewed this morning is not valid yet at an earlier hour.
 # Half past twelve in Cairo: after dhuhr, and the next hour has no other prayer.
 adb shell cmd alarm set-timezone Africa/Cairo
 adb shell settings put global auto_time 0
-adb shell cmd alarm set-time $(( ($(date +%s) / 86400 * 86400 + 10 * 3600 + 1800) * 1000 ))
+adb shell cmd alarm set-time $(( ($(date +%s) / 86400 * 86400 + 86400 + 10 * 3600 + 1800) * 1000 ))
 sleep 2
 
 # Start as a returning user who already chose Cairo.
@@ -63,13 +64,34 @@ for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf 
   case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|prayer|studio|sky|stories|hajj) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
 
+# A new process that has already been told "later" about the published version.
+fresh() { adb shell am force-stop $PKG; open today 9; adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /sdcard/w.xml | grep -q "لاحقاً" && { adb shell input keyevent KEYCODE_BACK; sleep 2; }; }
+
+echo "== any sound at all =="
+fresh; open cinema 15
+R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m2 -E 'state=PlaybackState|description='); echo "$R"
+adb logcat -d | grep -A45 -E "Playback error|ExoPlayerImplInternal" | cut -c1-220 | head -70
+echo "$R" | grep -q "PLAYING" || { echo "::error::nothing plays: stopping here"; exit 1; }
+adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell input keyevent KEYCODE_BACK
+
+echo "== the mosque =="
+# The emulator draws in software: give the hall time to be baked.
+adb shell settings put system accelerometer_rotation 0
+fresh; shot x0_today; open mosque 75; shot x1_first_row; sleep 5; shot x2_first_row; alive mosque
+adb logcat -d -s Mosque:* | tail -5
+adb logcat -d -s Mosque:* | grep -qE "The hall (is ready|stays)" && echo "the hall is drawn" || { echo "::error::the mosque was not drawn"; FAIL=1; }
+R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m1 -E 'state=PlaybackState'); echo "$R" | grep -q PLAYING && echo "recited in the mosque" || { echo "::error::no recitation in the mosque"; FAIL=1; }
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 1; adb shell input tap 540 700; sleep 2; shot x3_controls
+for p in "🌌 الصحن" "✨ وسط المسجد"; do tap "$p"; sleep 40; adb shell input tap 540 700; sleep 3; shot "x4_${#p}"; adb shell input tap 540 700; sleep 2; done
+adb shell input swipe 200 2020 900 2020 300; sleep 1; tap "الليل"; sleep 40; adb shell input tap 540 700; sleep 2; shot x5_night
+adb shell input swipe 300 1200 900 1200 400; sleep 4; shot x6_turned; adb shell input swipe 540 900 540 1700 400; sleep 4; shot x7_up; alive mosque
+adb shell dumpsys gfxinfo $PKG | grep -m3 -E 'Total frames|Janky' ; adb shell dumpsys meminfo $PKG | grep -E 'TOTAL PSS|EGL|GL mtrack|Graphics'
+adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_MEDIA_STOP; alive mosque_closed
+
 echo "== qiyam prayer page =="
 open qiyam 3; for i in 1 2; do adb shell input swipe 540 1700 540 500 300; sleep 1; done
 tap "ابدأ الصلاة"; shot y1_qiyam_prayer; tap "الركعة التالية"; shot y2_qiyam_next; tap "كفاية كده"; sleep 1; shot y3_qiyam_done
 adb shell cat /data/data/$PKG/shared_prefs/noor_qiyam.xml | tr -d "\n"; echo
-
-# A new process that has already been told "later" about the published version.
-fresh() { adb shell am force-stop $PKG; open today 9; adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /sdcard/w.xml | grep -q "لاحقاً" && { adb shell input keyevent KEYCODE_BACK; sleep 2; }; }
 
 echo "== Ramadan tabs =="
 open ramadan 3; tap "الإمساكية"; shot v1_imsakiyah; tap "الصيام والقضاء"; shot v2_fasts
@@ -164,20 +186,6 @@ adb shell input tap 540 1000; sleep 1; shot v9_cinema_controls
 adb shell input keyevent KEYCODE_MEDIA_PAUSE; SC=0
 for e in 🌙 🌅 🏜 🌧 ✨; do tap "$e"; SC=$((SC + 1)); shot "va_scene_$SC"; done
 adb shell input keyevent KEYCODE_BACK; adb shell input keyevent KEYCODE_MEDIA_STOP; sleep 2
-
-echo "== the mosque =="
-# The emulator draws in software: give the hall time to be baked.
-adb shell settings put system accelerometer_rotation 0
-fresh; shot x0_today; open mosque 45; shot x1_first_row; sleep 5; shot x2_first_row; alive mosque
-adb logcat -d -s Mosque:* | tail -5
-adb logcat -d -s Mosque:* | grep -q "The hall is ready" && echo "the hall is drawn" || { echo "::error::the mosque was not drawn"; FAIL=1; }
-R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m1 -E 'state=PlaybackState'); echo "$R" | grep -q PLAYING && echo "recited in the mosque" || { echo "::error::no recitation in the mosque"; FAIL=1; }
-adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 1; adb shell input tap 540 700; sleep 2; shot x3_controls
-for p in "🌌 الصحن" "✨ وسط المسجد"; do tap "$p"; sleep 40; adb shell input tap 540 700; sleep 3; shot "x4_${#p}"; adb shell input tap 540 700; sleep 2; done
-tap "الليل"; sleep 40; adb shell input tap 540 700; sleep 2; shot x5_night
-adb shell input swipe 300 1200 900 1200 400; sleep 4; shot x6_turned; adb shell input swipe 540 900 540 1700 400; sleep 4; shot x7_up; alive mosque
-adb shell dumpsys gfxinfo $PKG | grep -m3 -E 'Total frames|Janky' ; adb shell dumpsys meminfo $PKG | grep -E 'TOTAL PSS|EGL|GL mtrack|Graphics'
-adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_MEDIA_STOP; alive mosque_closed
 
 echo "== the assistant does what it is asked, without a key =="
 fresh; open voice 4; shot w0_voice; tap "صحيني للقيام"; sleep 2; shot w1_ask; tap "نفّذ"; shot w2_done

@@ -69,6 +69,7 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var started = false
     private var lastFrame = 0L
     private var pixelsPerMs = 0f
+    private var frameMs = 16f
 
     private class Job(val scene: MosqueScene, val cube: Cube, val passes: Int, val quick: Boolean) { var pass = 0; var face = 0; var y = 0; var x = 0 }
 
@@ -108,7 +109,8 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         if (broken) { GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT); return }
         val now = SystemClock.uptimeMillis()
-        val dt = ((now - lastFrame).coerceIn(1, 100)) / 1000f
+        frameMs = (now - lastFrame).coerceIn(1, 1_000).toFloat()
+        val dt = min(frameMs, 100f) / 1000f
         lastFrame = now
         GLES30.glBindVertexArray(vao)
 
@@ -177,7 +179,9 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     /** Spends a slice of this frame on the bake. */
     private fun work() {
         val j = job ?: return
-        val budget = pixelsPerMs * if (j.quick) 12f else 7f
+        // Nothing is on screen during the quick bake, so take most of the time. After it, never more
+        // than about as long as the frame itself takes.
+        val budget = pixelsPerMs * if (j.quick) 80f else (frameMs * 0.6f).coerceIn(7f, 150f)
         var spent = 0f
         while (job === j && spent < budget) {
             // Small enough for a slow phone, big enough not to waste a fast one.
@@ -209,9 +213,12 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
             if (j.quick) {
                 onReady(true)
                 val size = bestSize()
+                val seconds = 6f * size * size / pixelsPerMs / 1000
+                // A very slow phone keeps the small one.
+                if (seconds > 32) { job = null; Log.i(TAG, "The hall stays at ${j.cube.size}"); return (w * h).toFloat() }
                 val b = big?.takeIf { it.size == size } ?: run { big?.let(::drop); cube(size) }
                 big = b
-                job = Job(j.scene, b, PASSES, quick = false)
+                job = Job(j.scene, b, if (seconds > 5) 1 else PASSES, quick = false)
             } else {
                 if (sharp == 0f) sharp = 0.001f
                 if (j.pass >= j.passes) { job = null; Log.i(TAG, "The hall is ready at ${j.cube.size}") }
