@@ -8,6 +8,7 @@ import com.example.daily.HomeLayout
 import com.example.daily.SalahDay
 import com.example.daily.SalahState
 import com.example.daily.SalahStatus
+import com.example.data.local.QuranStaticCatalog
 import com.example.data.local.Reciters
 import com.example.data.remote.RecitationTimings
 import com.example.data.stats.WorshipStats
@@ -62,7 +63,7 @@ class V6FeaturesTest {
     fun aReciterIsFoundByNameAndByVoice() {
         val r = Reciters.more.first { it.style == "مرتل" && it.surahs == null && it.nameArabic.split(' ').size == 2 }
         assertTrue(Reciters.search(r.nameArabic).any { it.id == r.id })
-        val cmd = VoiceCommandParser.parse("شغل سورة الملك بصوت ${r.nameArabic}")
+        val cmd = VoiceCommandParser(QuranStaticCatalog.allSurahs.associate { it.number to it.nameArabic }, QuranStaticCatalog.worldReciters.associate { it.id to it.nameArabic }).parse("شغل سورة الملك بصوت ${r.nameArabic}")
         assertTrue("$cmd", cmd is VoiceCommand.PlaySurah && cmd.surah == 67 && cmd.reciterId == r.id)
     }
 
