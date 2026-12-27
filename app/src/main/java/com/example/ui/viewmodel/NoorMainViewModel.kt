@@ -511,6 +511,10 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     /** The story that the search asked the stories page to open. */
     var storyToOpen: String? = null
 
+    /** The story being watched as a film, and the scene it starts from. */
+    val storyFilm = MutableStateFlow<Pair<String, Int>?>(null)
+    fun watchStory(key: String, part: Int = 0) { storyFilm.value = key to part }
+
     /** Plays ayat from different places one after the other: a story of the Quran, or one of its scenes. */
     fun playParts(parts: List<com.example.stories.StoryPart>) {
         viewModelScope.launch {
@@ -1306,10 +1310,11 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun navigate(target: String) { _nav.tryEmit(target) }
 
-    private val _videoRequests = kotlinx.coroutines.flow.MutableSharedFlow<Triple<Int, Int, Int>>(extraBufferCapacity = 1)
-    /** (surah, from ayah, to ayah) to open in the video studio. */
-    val videoRequests: kotlinx.coroutines.flow.SharedFlow<Triple<Int, Int, Int>> = _videoRequests
-    fun makeVideo(surah: Int, from: Int, to: Int = from) { _videoRequests.tryEmit(Triple(surah, from, to)) }
+    private val _videoRequests = kotlinx.coroutines.flow.MutableSharedFlow<VideoRequest>(extraBufferCapacity = 1)
+    /** Ayat to open in the video studio; [story]: with the places of the prophets' stories. */
+    data class VideoRequest(val surah: Int, val from: Int, val to: Int, val story: Boolean)
+    val videoRequests: kotlinx.coroutines.flow.SharedFlow<VideoRequest> = _videoRequests
+    fun makeVideo(surah: Int, from: Int, to: Int = from, story: Boolean = false) { _videoRequests.tryEmit(VideoRequest(surah, from, to, story)) }
 
     private val _agentRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
     /** Spoken requests that change something: the assistant shows them for confirmation. */

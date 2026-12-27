@@ -199,6 +199,7 @@ object VideoExporter {
 
     fun export(
         out: File, width: Int, height: Int, lengthMs: Long, audio: EncodedAudio,
+        film: com.example.stories.StoryShot? = null,
         onProgress: (Float) -> Unit, checkActive: () -> Unit, drawFrame: (Canvas, Long) -> Unit
     ) {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
@@ -216,7 +217,7 @@ object VideoExporter {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val s = codec.createInputSurface().also { surface = it }
             codec.start()
-            val target = FrameSurface(s, width, height).also { gl = it }
+            val target = FrameSurface(s, width, height, film).also { gl = it }
             val mux = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { muxer = it }
             val info = MediaCodec.BufferInfo()
             var videoTrack = -1
@@ -256,6 +257,8 @@ object VideoExporter {
             val frames = (lengthMs * FPS / 1000).toInt().coerceAtLeast(1)
             for (n in 0 until frames) {
                 checkActive()
+                // Over a film the bitmap holds only the words.
+                if (film != null) canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
                 drawFrame(canvas, n * 1000L / FPS)
                 target.push(bitmap, n * 1_000_000_000L / FPS)
                 drain(false)
@@ -279,11 +282,13 @@ object VideoExporter {
     }
 
     /** Puts bitmaps on the encoder's surface with an exact time for every frame. */
-    private class FrameSurface(surface: Surface, width: Int, height: Int) {
+    private class FrameSurface(surface: Surface, private val width: Int, private val height: Int, private val film: com.example.stories.StoryShot?) {
         private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         private val context: android.opengl.EGLContext
         private val window: android.opengl.EGLSurface
         private var ready = false
+        private val program: Int
+        private val tex = IntArray(1)
         /** Kept here because OpenGL only holds its address. */
         private val quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); position(0) }
 
@@ -294,24 +299,25 @@ object VideoExporter {
             val n = IntArray(1)
             EGL14.eglChooseConfig(
                 display,
-                intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL_RECORDABLE_ANDROID, 1, EGL14.EGL_NONE),
+                intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, if (film != null) EGLExt.EGL_OPENGL_ES3_BIT_KHR else EGL14.EGL_OPENGL_ES2_BIT, EGL_RECORDABLE_ANDROID, 1, EGL14.EGL_NONE),
                 0, configs, 0, 1, n, 0
             )
             check(n[0] > 0) { "EGL config" }
-            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, if (film != null) 3 else 2, EGL14.EGL_NONE), 0)
             window = EGL14.eglCreateWindowSurface(display, configs[0], surface, intArrayOf(EGL14.EGL_NONE), 0)
             check(EGL14.eglMakeCurrent(display, window, window, context)) { "EGL surface" }
-            val program = GLES20.glCreateProgram()
+            film?.begin(width, height)
+            if (film != null) GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            program = GLES20.glCreateProgram()
             listOf(
                 GLES20.GL_VERTEX_SHADER to "attribute vec2 p; varying vec2 t; void main(){ t = vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position = vec4(p, 0.0, 1.0); }",
-                GLES20.GL_FRAGMENT_SHADER to "precision mediump float; varying vec2 t; uniform sampler2D s; void main(){ gl_FragColor = vec4(texture2D(s, t).rgb, 1.0); }"
+                GLES20.GL_FRAGMENT_SHADER to "precision mediump float; varying vec2 t; uniform sampler2D s; void main(){ gl_FragColor = ${if (film != null) "texture2D(s, t)" else "vec4(texture2D(s, t).rgb, 1.0)"}; }"
             ).forEach { (type, code) ->
                 val sh = GLES20.glCreateShader(type)
                 GLES20.glShaderSource(sh, code); GLES20.glCompileShader(sh); GLES20.glAttachShader(program, sh)
             }
             GLES20.glLinkProgram(program)
             GLES20.glUseProgram(program)
-            val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
             // One texel per pixel, and sizes that need not be powers of two.
@@ -326,6 +332,13 @@ object VideoExporter {
         }
 
         fun push(b: Bitmap, timeNs: Long) {
+            if (film != null) {
+                film.draw(timeNs / 1_000_000, width, height)
+                GLES20.glUseProgram(program)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            }
             if (!ready) { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0); ready = true } else GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, b)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             EGLExt.eglPresentationTimeANDROID(display, window, timeNs)

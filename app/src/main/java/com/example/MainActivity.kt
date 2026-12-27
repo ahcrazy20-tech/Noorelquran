@@ -294,13 +294,15 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             launch.tab == "cinema" -> showCinema = true
             launch.tab == "mosque" -> showMosque = true
             launch.tab == "haram" -> showHaram = true
+            // story:musa:6 is the seventh scene of that story, as a film.
+            launch.tab?.startsWith("story:") == true -> launch.tab.split(':').let { t -> if (com.example.stories.Stories.byKey(t[1]) != null) viewModel.watchStory(t[1], t.getOrNull(2)?.toIntOrNull() ?: 0) }
             launch.tab == "hisn" -> { viewModel.openHisn(null); go("hisn") }
             launch.tab in OVERLAYS -> overlay = launch.tab
         }
     }
     LaunchedEffect(Unit) { viewModel.navRequests.collect { go(it) } }
     val studio: com.example.studio.StudioViewModel = viewModel()
-    LaunchedEffect(studio) { viewModel.videoRequests.collect { (s, from, to) -> showVoice = false; studio.start(s, from, to); go("studio") } }
+    LaunchedEffect(studio) { viewModel.videoRequests.collect { showVoice = false; studio.start(it.surah, it.from, it.to, it.story); go("studio") } }
     // What the assistant was asked to do by voice is shown in its page, to be confirmed there.
     LaunchedEffect(aiViewModel) { viewModel.agentRequests.collect { showVoice = false; go(NoorDestination.AI_COMPANION.name); aiViewModel.sendChatMessage(it) } }
     LaunchedEffect(aiViewModel) { aiViewModel.agentHost = viewModel }
@@ -607,6 +609,8 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         }
     }
     if (showMosque) com.example.ui.mosque.MosqueScreen(viewModel, onClose = { showMosque = false })
+    val film by viewModel.storyFilm.collectAsState()
+    film?.let { (key, part) -> androidx.compose.runtime.key(key) { com.example.ui.library.StoryCinema(viewModel, key, part, onClose = { viewModel.storyFilm.value = null }) } }
     if (showHaram) com.example.ui.haram.HaramScreen(viewModel, onUmrah = { showHaram = false; go("umrah") }, onClose = { showHaram = false })
     if (showCinema) com.example.ui.studio.CinemaScreen(viewModel, onClose = { showCinema = false })
 }

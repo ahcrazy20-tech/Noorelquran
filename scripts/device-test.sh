@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; esac
 
 crashes() {
   echo "== crashes =="
@@ -84,6 +84,31 @@ adb logcat -d | grep -A45 -E "Playback error|ExoPlayerImplInternal" | cut -c1-22
 echo "$R" | grep -q "PLAYING" || { echo "::error::nothing plays: stopping here"; exit 1; }
 shot c1_cinema; sleep 4; shot c2_cinema; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2; shot c3_cinema_paused; alive cinema
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell input keyevent KEYCODE_BACK
+
+if [ -z "$ONLY" ] || [ "$ONLY" = story ]; then
+echo "== the stories as films =="
+seen() { for i in $(seq 1 "$2"); do adb logcat -d -s Story:* | grep -q "On screen: $1" && return; sleep 3; done; echo "::error::the film never showed: $1"; FAIL=1; }
+adb shell settings put system accelerometer_rotation 0; fresh
+film() { adb logcat -c; adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab "story:$1" | grep Error; seen "$2" 20; sleep "${3:-9}"; shot "f_${1/:/_}"; alive "story $1"; adb logcat -d -s Story:* | grep -vE "beginning of" | tail -6 | cut -c1-200; adb logcat -d -s Story:* | grep "cannot draw" && { echo "::error::a world was not drawn: $2"; FAIL=1; }; adb shell input keyevent KEYCODE_BACK; sleep 2; }
+film musa:6 TOWN 6
+film harun:0 PEAKS 5
+film musa:5 FIELD 5
+adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab story:fil | grep Error; sleep 12; adb shell input tap 540 700; sleep 2; shot f_controls
+R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m1 -E 'state=PlaybackState'); echo "$R" | grep -q PLAYING || { echo "::error::no recitation in the film"; FAIL=1; }
+adb shell input keyevent KEYCODE_BACK; sleep 2
+for s in nuh:3:ARK ibrahim:0:TOWN sulayman:2:PALACE dawud:3:PEAKS kahf:1:CAVE yunus:0:TOWN yusuf:4:PRISON yusuf:0:SKY zakariyya:0:MIHRAB dhulqarnayn:1:BARRIER ukhdud:0:TRENCH salih:2:ROCK saba:0:FIELD nuh:4:TOWN ayyub:0:TOWN qarun:0:PALACE; do IFS=: read -r a b c <<< "$s"; film "$a:$b" "$c" 5; done
+echo "== a story saved as a video =="
+adb logcat -c; adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab story:yunus:1 | grep Error; sleep 10; adb shell input tap 540 700; sleep 1; tap "🎬 احفظ"; sleep 8; shot f_studio; tap "اعمل الفيديو"
+VIDEO=; T0=$(date +%s); for i in $(seq 1 90); do sleep 5; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 noor_21_87 | tr -d '\r'); [ -n "$VIDEO" ] && break; done
+echo "saved in $(( $(date +%s) - T0 ))s: $VIDEO"; sleep 3; shot f_saved; alive story_video; adb logcat -d -s Story:* | tail -4
+which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/story.mp4; then
+  ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,avg_frame_rate -of compact /tmp/story.mp4
+  for t in 3 14 30; do ffmpeg -v error -ss $t -i /tmp/story.mp4 -frames:v 1 -y "$OUT/f_video_$t.png"; done
+else echo "::error::the story was not saved"; FAIL=1; adb logcat -d | grep -iE 'studio|codec|EGL|muxer|Story' | tail -30; fi
+adb shell input keyevent KEYCODE_BACK; sleep 1
+fi
+[ "$ONLY" = story ] && crashes
 
 if [ "$ONLY" != haram ]; then
 echo "== the mosque =="

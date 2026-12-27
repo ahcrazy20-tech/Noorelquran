@@ -16,6 +16,8 @@ import com.example.data.prefs.NoorPreferences
 import com.example.data.remote.AudioDownloadManager
 import com.example.data.remote.RecitationTimings
 import com.example.mushaf.Quran
+import com.example.stories.StoryFilm
+import com.example.stories.StoryShot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,7 +89,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val next = transform(old).let { s ->
             val max = QuranStaticCatalog.allSurahs[s.surah - 1].ayahCount
             val from = s.from.coerceIn(1, max)
-            s.copy(from = from, to = s.to.coerceIn(from, minOf(max, from + MAX_AYAT - 1)))
+            val to = s.to.coerceIn(from, minOf(max, from + MAX_AYAT - 1))
+            // The places of the stories go only with the ayat that tell them.
+            s.copy(from = from, to = to, scene = if (s.scene == Scene.STORY && !StoryFilm.covers(s.surah, from, to)) Scene.NIGHT else s.scene)
         }
         _spec.value = next
         if (_state.value !is StudioState.Working) _state.value = StudioState.Idle
@@ -95,7 +99,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Opens the studio on an ayah chosen elsewhere. */
-    fun start(surah: Int, from: Int, to: Int = from) = update { it.copy(surah = surah, from = from, to = to) }
+    fun start(surah: Int, from: Int, to: Int = from, story: Boolean = false) = update {
+        it.copy(surah = surah, from = from, to = to, scene = if (story && StoryFilm.covers(surah, from, to)) Scene.STORY else it.scene)
+    }
 
     fun load() {
         loadJob?.cancel()
@@ -175,15 +181,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val dir = File(app.cacheDir, "shared").apply { mkdirs() }
         dir.listFiles { f -> f.name.startsWith("noor_") }?.forEach { it.delete() }
         val file = File(dir, "noor_${s.surah}_${s.from}-${s.to}_${System.currentTimeMillis() / 1000}.mp4")
-        val scene = SceneRenderer(s.scene, s.format.width, s.format.height, s.photo)
+        val film = if (s.scene != Scene.STORY) null else StoryShot(app, { ms -> timeline.wordAt(timeline.startMs + ms).let { (a, w) -> StoryFilm.at(s.surah, a, w) } }, timeline.lengthMs)
+        val scene = if (film != null) null else SceneRenderer(s.scene, s.format.width, s.format.height, s.photo)
         val text = AyahPainter(app, s.format.width, s.format.height, s.highlight && r.timesWords)
         val caption = caption(s)
         VideoExporter.export(
-            file, s.format.width, s.format.height, timeline.lengthMs, audio,
+            file, s.format.width, s.format.height, timeline.lengthMs, audio, film,
             onProgress = { _state.value = StudioState.Working("برسم الفيديو", 0.15f + it * 0.83f) },
             checkActive = { job.ensureActive() }
         ) { canvas, ms ->
-            scene.draw(canvas, ms)
+            scene?.draw(canvas, ms)
             text.draw(canvas, timeline, timeline.startMs + ms, caption)
         }
         return StudioState.Done(file, ((timeline.lengthMs + 500) / 1000).toInt(), saveToGallery(file))
