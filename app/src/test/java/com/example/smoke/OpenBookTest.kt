@@ -86,7 +86,8 @@ class OpenBookTest {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, com.example.playback.QuranPlaybackService::class.java))
         val prefs = NoorPreferences.get(app)
-        prefs.update { it.copy(hasSeenOnboarding = true, lastPage = 50) }
+        // Page 50 begins with the first ayah of Al Imran: the app opens at the ayah, and the page follows it.
+        prefs.update { it.copy(hasSeenOnboarding = true, lastSurah = 3, lastAyah = 1, lastPage = 50) }
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(20_000) { there("nav_mushaf") }
         compose.onNodeWithTag("nav_mushaf").performClick()
