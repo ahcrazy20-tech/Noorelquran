@@ -74,6 +74,10 @@ fresh() { adb shell am force-stop $PKG; open today 9; adb shell uiautomator dump
 echo "== Ramadan tabs =="
 open ramadan 3; tap "الإمساكية"; shot v1_imsakiyah; tap "الصيام والقضاء"; shot v2_fasts
 
+echo "== one search for everything =="
+open search 3; tap "البقرة ٢٥٥"; shot s1_search_ayah; open today 2; open search 3; tap "المنشاوي"; shot s2_search_reciter
+open today 2; open search 3; tap "الصبر"; sleep 2; shot s3_search_word; alive search
+
 echo "== umrah counter =="
 open umrah 3; tap "ابدأ العمرة"; shot u1_ihram
 for i in 1 2; do for k in 1 2 3 4 5; do adb shell input swipe 540 1700 540 400 200; done; sleep 1; tap "الخطوة التالية"; done

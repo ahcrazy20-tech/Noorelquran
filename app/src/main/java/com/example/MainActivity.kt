@@ -253,7 +253,9 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         if (target == "khushu") { viewModel.setKhushu(!viewModel.khushu.value); return }
         val dest = NoorDestination.entries.firstOrNull { it.name == target }
         if (dest != null) { destination = dest; overlay = null; trail = "" } else {
-            overlay?.let { if (it != target) trail = if (trail.isEmpty()) it else "$trail,$it" }
+            // Going to a page that is already underneath returns to it, so back never walks in circles.
+            val under = (trail.split(',') + listOfNotNull(overlay)).filter { it.isNotEmpty() }
+            trail = under.takeWhile { it != target }.joinToString(",")
             overlay = target
         }
     }

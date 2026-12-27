@@ -101,6 +101,8 @@ class NoorSmokeTest {
         compose.onNodeWithTag("nav_back").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("hub_search").assertExists()
+        compose.onNodeWithTag("nav_today").performClick()
+        compose.waitForIdle()
         // v5.0 pages (the camera qibla is skipped like the camera mushaf).
         listOf("ramadan", "zakat", "studio").forEach { key ->
             compose.onNodeWithTag("open_more").performClick()

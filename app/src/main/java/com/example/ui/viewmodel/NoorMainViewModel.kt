@@ -451,7 +451,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun audioFor(verses: List<QuranVerse>, reciterOverride: ReciterInfo? = null): List<AyahAudio> {
-        val chosen = reciterOverride ?: selectedReciter.value
+        // Read from the settings: [selectedReciter] follows a moment later when the reciter was just changed.
+        val chosen = reciterOverride ?: reciterById(prefs.current.reciterId)
         // Some reciters did not record every surah: another voice is better than silence.
         val missing = verses.firstOrNull { !chosen.has(it.surah) }
         val reciter = if (missing == null) chosen else QuranStaticCatalog.worldReciters.first()
