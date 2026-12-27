@@ -94,6 +94,12 @@ class NoorSmokeTest {
         compose.onNodeWithTag("mosque_unavailable").assertExists()
         compose.onNodeWithTag("mosque_close").performClick()
         compose.waitForIdle()
+        // v9.0: so does the Haram.
+        compose.onNodeWithTag("today_haram").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("haram_unavailable").assertExists()
+        compose.onNodeWithTag("haram_close").performClick()
+        compose.waitForIdle()
         // v4.0 daily pages, and the reciters page that moved from the tabs to the hub.
         listOf("salah", "qiyam", "appointments", "hifzplan", "reciters").forEach { key ->
             openFromHub(key)

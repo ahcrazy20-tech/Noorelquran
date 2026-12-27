@@ -247,6 +247,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showMosque by rememberSaveable { mutableStateOf(false) }
+    var showHaram by rememberSaveable { mutableStateOf(false) }
     var showCinema by rememberSaveable { mutableStateOf(false) }
     val showStats = overlay == "stats"
 
@@ -258,6 +259,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         if (target == "briefing") { viewModel.playMorningBriefing(); return }
         if (target == "cinema") { showCinema = true; return }
         if (target == "mosque") { showMosque = true; return }
+        if (target == "haram") { showHaram = true; return }
         if (target == "khushu") { viewModel.setKhushu(!viewModel.khushu.value); return }
         val dest = NoorDestination.entries.firstOrNull { it.name == target }
         if (dest != null) { destination = dest; overlay = null; trail = "" } else {
@@ -291,6 +293,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             launch.tab == "voice" -> showVoice = true
             launch.tab == "cinema" -> showCinema = true
             launch.tab == "mosque" -> showMosque = true
+            launch.tab == "haram" -> showHaram = true
             launch.tab == "hisn" -> { viewModel.openHisn(null); go("hisn") }
             launch.tab in OVERLAYS -> overlay = launch.tab
         }
@@ -604,6 +607,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         }
     }
     if (showMosque) com.example.ui.mosque.MosqueScreen(viewModel, onClose = { showMosque = false })
+    if (showHaram) com.example.ui.haram.HaramScreen(viewModel, onUmrah = { showHaram = false; go("umrah") }, onClose = { showHaram = false })
     if (showCinema) com.example.ui.studio.CinemaScreen(viewModel, onClose = { showCinema = false })
 }
 

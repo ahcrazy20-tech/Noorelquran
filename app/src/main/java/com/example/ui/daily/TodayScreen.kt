@@ -85,7 +85,8 @@ fun TodayScreen(viewModel: NoorMainViewModel, onOpen: (String) -> Unit) {
             key(card) {
                 when (card) {
                     HomeCard.PRAYER -> NextPrayerCard(day, now, palette, onOpen)
-                    HomeCard.MOSQUE -> MosqueCard(palette) { onOpen("mosque") }
+                    HomeCard.MOSQUE -> PlaceCard(com.example.R.drawable.mosque_card, "مجلس النور", "ادخل المسجد، ولف حواليك، واسمع بصداه", "ادخل المسجد", "today_mosque", palette) { onOpen("mosque") }
+                    HomeCard.HARAM -> PlaceCard(com.example.R.drawable.haram_card, "في رحاب الحرم", "طوف حوالين الكعبة، واتدرّب على العمرة", "ادخل الحرم", "today_haram", palette) { onOpen("haram") }
                     HomeCard.RAMADAN -> com.example.ui.ramadan.RamadanToday(settings, now, palette, onOpen)
                     HomeCard.WIRD -> WirdCard(viewModel, khatmat, palette, onOpen)
                     HomeCard.HIFZ -> HifzCardToday(palette, onOpen)
@@ -115,16 +116,16 @@ private fun SearchBar(palette: NoorPalette, onClick: () -> Unit) {
     }
 }
 
-/** The door of the mosque. */
+/** The door of a place that is walked into: the mosque, the Haram. */
 @Composable
-private fun MosqueCard(palette: NoorPalette, onClick: () -> Unit) {
+private fun PlaceCard(picture: Int, title: String, about: String, action: String, tag: String, palette: NoorPalette, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxWidth().aspectRatio(2.35f).clip(shape).border(1.dp, palette.accent.copy(alpha = 0.4f), shape)
-            .clickable(onClickLabel = "ادخل المسجد", onClick = onClick).testTag("today_mosque")
+            .clickable(onClickLabel = action, onClick = onClick).testTag(tag)
     ) {
         androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(com.example.R.drawable.mosque_card), contentDescription = null,
+            androidx.compose.ui.res.painterResource(picture), contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.matchParentSize()
         )
         Column(
@@ -132,8 +133,8 @@ private fun MosqueCard(palette: NoorPalette, onClick: () -> Unit) {
                 .background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.78f))))
                 .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp)
         ) {
-            Text("مجلس النور", color = androidx.compose.ui.graphics.Color(0xFFEBC766), fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp)
-            Text("ادخل المسجد، ولف حواليك، واسمع بصداه", color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp)
+            Text(title, color = androidx.compose.ui.graphics.Color(0xFFEBC766), fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp)
+            Text(about, color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp)
         }
     }
 }

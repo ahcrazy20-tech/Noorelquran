@@ -145,6 +145,6 @@ class V8FeaturesTest {
         val old = HomeLayout.parse("WIRD,PRAYER,HIFZ,AYAH", null, null)
         assertEquals(2, old.order.indexOf(HomeCard.MOSQUE))
         val moved = HomeLayout.parse("WIRD,PRAYER,HIFZ,MOSQUE", null, null)
-        assertEquals(3, moved.order.indexOf(HomeCard.MOSQUE))
+        assertEquals(moved.order.indexOf(HomeCard.HIFZ) + 1, moved.order.indexOf(HomeCard.MOSQUE))
     }
 }

@@ -68,7 +68,7 @@ fun UmrahScreen(hajj: Boolean = false, onOpen: (String) -> Unit) {
     key(state.started, state.step) {
         DailyPage(palette) {
             when {
-                !state.started -> Intro(store, state.packed, state.step > 0 || state.laps.values.any { it > 0 }, palette)
+                !state.started -> Intro(store, state.packed, state.step > 0 || state.laps.values.any { it > 0 }, palette, onOpen)
                 state.finished(rites) -> Finished(store, palette, onOpen)
                 else -> {
                     val step = rites.steps[state.step]
@@ -102,7 +102,7 @@ fun UmrahScreen(hajj: Boolean = false, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun Intro(store: UmrahStore, packed: Set<Int>, hasProgress: Boolean, palette: NoorPalette) {
+private fun Intro(store: UmrahStore, packed: Set<Int>, hasProgress: Boolean, palette: NoorPalette, onOpen: (String) -> Unit) {
     Panel(palette, highlighted = true) {
         Text("🕋 رفيق ${store.rites.name}", color = palette.accent, fontFamily = AmiriFontFamily, fontWeight = FontWeight.Bold, fontSize = 26.sp)
         Text(store.rites.intro, color = palette.text, modifier = Modifier.padding(vertical = 8.dp))
@@ -111,6 +111,10 @@ private fun Intro(store: UmrahStore, packed: Set<Int>, hasProgress: Boolean, pal
             Spacer(Modifier.height(8.dp))
         }
         BigAction(if (hasProgress) "ابدأ من الأول" else "ابدأ ${store.rites.name}", palette, Modifier.fillMaxWidth().testTag("umrah_start"), filled = !hasProgress) { store.start() }
+        if (store.rites === Umrah) {
+            Spacer(Modifier.height(8.dp))
+            BigAction("🕋 اتدرّب الأول: طواف وسعي بالأبعاد الثلاثة", palette, Modifier.fillMaxWidth().testTag("umrah_practice"), filled = false) { onOpen("haram") }
+        }
     }
     Panel(palette) {
         Title("الخطوات", palette)

@@ -290,7 +290,7 @@ fun MosqueScreen(viewModel: NoorMainViewModel, onClose: () -> Unit) {
     }
 }
 
-private val GOLD = Color(0xFFEBC766)
+internal val GOLD = Color(0xFFEBC766)
 
 @Composable
 private fun Hall(renderer: MosqueRenderer, lifecycle: Lifecycle, onReady: (Boolean?) -> Unit) {
@@ -325,12 +325,12 @@ private fun Hall(renderer: MosqueRenderer, lifecycle: Lifecycle, onReady: (Boole
 }
 
 @Composable
-private fun Chips(content: @Composable () -> Unit) {
+internal fun Chips(content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) { content() }
 }
 
 @Composable
-private fun Chip(text: String, on: Boolean, tag: String, onClick: () -> Unit) {
+internal fun Chip(text: String, on: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         text, color = if (on) Color(0xFF1B1406) else Color.White, style = MaterialTheme.typography.labelLarge,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GOLD else Color.White.copy(alpha = 0.16f))

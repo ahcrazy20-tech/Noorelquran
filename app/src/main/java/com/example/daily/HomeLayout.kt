@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class HomeCard(val title: String) {
     PRAYER("الصلاة القادمة"),
     MOSQUE("مجلس النور"),
+    HARAM("في رحاب الحرم"),
     RAMADAN("رمضان"),
     WIRD("الورد والختمة"),
     HIFZ("الحفظ"),
@@ -41,8 +42,8 @@ data class HomeLayout(val order: List<HomeCard> = HomeCard.entries, val hidden: 
             fun cards(s: String?) = s.orEmpty().split(',').mapNotNull { n -> HomeCard.entries.firstOrNull { it.name == n } }.distinct()
             val saved = cards(order)
             val all = (saved + (HomeCard.entries - saved.toSet())).toMutableList()
-            // The mosque is shown near the top also to those who arranged the page before it came.
-            if (saved.isNotEmpty() && HomeCard.MOSQUE !in saved) { all.remove(HomeCard.MOSQUE); all.add(minOf(2, all.size), HomeCard.MOSQUE) }
+            // The places are shown near the top also to those who arranged the page before they came.
+            for (c in listOf(HomeCard.HARAM, HomeCard.MOSQUE)) if (saved.isNotEmpty() && c !in saved) { all.remove(c); all.add(minOf(2, all.size), c) }
             return HomeLayout(all, cards(hidden).toSet(), shortcuts?.split(',')?.filter { it.isNotBlank() }?.take(MAX_SHORTCUTS) ?: DEFAULT_SHORTCUTS)
         }
     }

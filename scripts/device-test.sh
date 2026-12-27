@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; esac
 
 crashes() {
   echo "== crashes =="
@@ -85,6 +85,7 @@ echo "$R" | grep -q "PLAYING" || { echo "::error::nothing plays: stopping here";
 shot c1_cinema; sleep 4; shot c2_cinema; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2; shot c3_cinema_paused; alive cinema
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell input keyevent KEYCODE_BACK
 
+if [ "$ONLY" != haram ]; then
 echo "== the mosque =="
 # The emulator draws in software: give the hall time to be baked.
 adb shell settings put system accelerometer_rotation 0
@@ -103,8 +104,24 @@ adb logcat -d -s Mosque:* | tail -4; shot x8_sharp
 adb logcat -d -s Mosque:* | grep -qE "The hall (is ready|stays)" || { echo "::error::the sharp hall was never finished"; FAIL=1; }
 adb shell dumpsys gfxinfo $PKG | grep -m3 -E 'Total frames|Janky' ; adb shell dumpsys meminfo $PKG | grep -E 'TOTAL PSS|EGL|GL mtrack|Graphics'
 adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_MEDIA_STOP; alive mosque_closed
-
+fi
 [ "$ONLY" = mosque ] && crashes
+
+echo "== the Haram =="
+way() { adb logcat -d -s Haram:* | grep -c "On the way: $1"; }
+until_() { for i in $(seq 1 "$2"); do [ "$(way "$1")" -ge 1 ] && return; sleep 3; done; echo "::error::never happened in the Haram: $1"; FAIL=1; }
+fresh; shot g0_today; open haram 12; for i in $(seq 1 20); do adb logcat -d -s Haram:* | grep -q "can be seen" && break; sleep 3; done
+adb logcat -d -s Haram:* | tail -8
+adb logcat -d -s Haram:* | grep -q "can be seen" || { echo "::error::the Haram was not drawn"; FAIL=1; }
+sleep 6; shot g1_arrive; alive haram
+adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1
+OPT=$(adb shell cat /sdcard/w.xml | grep -o 'content-desc="الاختيارات"[^>]*bounds="[^"]*"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' '); set -- $OPT
+[ $# = 4 ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2; shot g2_options; tap "سريع جداً"; tap "الليل"; adb shell input tap 540 900; sleep 2
+tap "امشي"; until_ STONE 40; shot g3_stone; sleep 5; shot g4_tawaf; until_ CORNER 60; shot g5_corner; until_ LAP 40; shot g6_second
+tap "تخطّي"; sleep 3; shot g7_maqam; tap "صلّيت"; sleep 4; shot g8_safa; tap "ابدأ السعي"; sleep 4; shot g9_sai; until_ GREEN 40; shot ga_green; until_ HILL 60; shot gb_marwa
+adb logcat -d -s Haram:* | tail -12; alive haram_walk
+adb shell input keyevent KEYCODE_BACK; sleep 2; alive haram_closed
+[ "$ONLY" = haram ] && crashes
 
 echo "== qiyam prayer page =="
 open qiyam 3; for i in 1 2; do adb shell input swipe 540 1700 540 500 300; sleep 1; done
