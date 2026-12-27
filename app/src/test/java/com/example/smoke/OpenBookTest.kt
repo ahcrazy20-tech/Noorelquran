@@ -88,13 +88,20 @@ class OpenBookTest {
         val prefs = NoorPreferences.get(app)
         // Page 50 begins with the first ayah of Al Imran: the app opens at the ayah, and the page follows it.
         prefs.update { it.copy(hasSeenOnboarding = true, lastSurah = 3, lastAyah = 1, lastPage = 50) }
+        // The player is one for the whole process, and the mushaf follows a recitation that an earlier test began.
+        val player = com.example.playback.QuranPlayer.get(app)
+        val recited = player.nowPlaying.value
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync { player.stop() }
+        val trail = linkedSetOf<String>()
+        fun note() = trail.add("${prefs.current.lastSurah}:${prefs.current.lastAyah} page ${prefs.current.lastPage}, reciting ${player.nowPlaying.value}")
+        note()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitUntil(20_000) { there("nav_mushaf") }
+        compose.waitUntil(20_000) { note(); there("nav_mushaf") }
         compose.onNodeWithTag("nav_mushaf").performClick()
         try {
-            compose.waitUntil(20_000) { there("mushaf_open_book") && there("mushaf_page_49") && there("mushaf_page_50") }
+            compose.waitUntil(20_000) { note(); there("mushaf_open_book") && there("mushaf_page_49") && there("mushaf_page_50") }
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-            throw AssertionError("The book did not open. ${prefs.current}\nOn screen: ${onScreen()}", e)
+            throw AssertionError("The book did not open. Before: $recited. Then: $trail. ${prefs.current}\nOn screen: ${onScreen()}", e)
         }
         // The whole screen belongs to the book.
         assertTrue(!there("nav_mushaf"))
