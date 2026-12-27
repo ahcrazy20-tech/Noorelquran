@@ -226,7 +226,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             .map<List<LocalAdhkarLogEntity>, FirestoreListState<AdhkarLog>> { list -> FirestoreListState.Success(list.map { it.toDomain() }) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), FirestoreListState.Loading)
 
-    init {
+    /** Called at the end of the class: these start at once and need every field below to exist. */
+    private fun begin() {
         viewModelScope.launch {
             store.ensureLoaded()
             _quranReady.value = true
@@ -398,6 +399,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun setMushafDisplayMode(mode: MushafDisplayMode) = prefs.update { it.copy(displayMode = mode) }
 
     fun setTajweedColors(enabled: Boolean) = prefs.update { it.copy(tajweedColors = enabled) }
+    fun setTwoPages(enabled: Boolean) = prefs.update { it.copy(twoPages = enabled) }
     fun setNaturalMadd(enabled: Boolean) = prefs.update { it.copy(naturalMadd = enabled) }
     fun setKeepScreenOn(enabled: Boolean) = prefs.update { it.copy(keepScreenOn = enabled) }
     fun setMushafFontSize(size: Float) = prefs.update { it.copy(mushafFontSize = size.coerceIn(18f, 44f)) }
@@ -557,6 +559,11 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** True while the page-by-page mushaf is on screen (volume keys then turn pages). */
+    /** The mushaf lies open on two pages: the app's bars make room for it. */
+    private val _openBook = MutableStateFlow(false)
+    val openBook: StateFlow<Boolean> = _openBook.asStateFlow()
+    fun setOpenBook(open: Boolean) { _openBook.value = open }
+
     @Volatile var mushafPageVisible: Boolean = false
     private val _pageTurns = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val pageTurns: kotlinx.coroutines.flow.SharedFlow<Int> = _pageTurns
@@ -1203,8 +1210,10 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val info = com.example.update.AppUpdater.check()
+                // Turning the phone asks again: an update that was put off for later stays so.
+                val known = _updateInfo.value?.versionName
                 _updateInfo.value = info
-                if (info != null) _updateDismissed.value = false
+                if (info != null && (manual || info.versionName != known)) _updateDismissed.value = false
                 else if (manual) _statusBannerMessage.value = "أنت تستخدم أحدث نسخة (${com.example.BuildConfig.VERSION_NAME})"
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -2201,4 +2210,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         voiceSpeech.stop()
         if (_khushu.value) com.example.util.KhushuMode.apply(app, false)
     }
+
+    // Last on purpose. When the app was opened again while a recitation was playing, this ran before the
+    // fields further down were made, and the app closed.
+    init { begin() }
 }

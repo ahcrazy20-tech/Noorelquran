@@ -55,6 +55,11 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var width = 1
     private var height = 1
     private var broken = false
+    /**
+     * Compiling takes seconds on a slow phone, and Android's main thread waits for the first picture of a new surface.
+     * So a few empty pictures go out first, and the app keeps answering while the shaders are made.
+     */
+    private var empties = 0
 
     private var scene: MosqueScene? = null
     private var small: Cube? = null
@@ -76,6 +81,10 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A new context: everything from the old one is gone.
         names.clear(); scene = null; small = null; big = null; job = null; textSize = 0 to 0; fade = 0f; sharp = 0f; started = false; broken = false
+        empties = EMPTIES
+    }
+
+    private fun prepare() {
         try {
             val scene = asset("scene.glsl")
             bake = program("#version 300 es\nprecision highp float;\nprecision highp int;\n$scene${asset("bake.glsl")}")
@@ -107,6 +116,12 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     override fun onDrawFrame(gl: GL10?) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
+        if (empties > 0) {
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            if (--empties > 0) return
+            prepare()
+            lastFrame = SystemClock.uptimeMillis()
+        }
         if (broken) { GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT); return }
         val now = SystemClock.uptimeMillis()
         frameMs = (now - lastFrame).coerceIn(1, 1_000).toFloat()
@@ -350,6 +365,7 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private companion object {
         const val TAG = "Mosque"
         const val SMALL = 256
+        const val EMPTIES = 4
         const val PASSES = 4
         /** Ahead first, behind last. */
         val FACES = intArrayOf(4, 2, 3, 0, 1, 5)
