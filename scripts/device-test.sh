@@ -257,7 +257,7 @@ open live 5; shot q0_live; alive live; adb shell input keyevent KEYCODE_BACK; sl
 fi
 [ "$ONLY" = live ] && crashes
 
-if [ -z "$ONLY" ] || [ "$ONLY" = seerah ]; then
+if [ -z "$ONLY" ] || [ "$ONLY" = seerah ] || [ "$ONLY" = alarms ]; then
 echo "== the seerah journey =="
 open seerah 14; shot x1_seerah_road; alive seerah
 tap "كمّل الطريق"; sleep 8; shot x2_seerah_thawr

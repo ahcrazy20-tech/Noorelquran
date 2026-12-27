@@ -80,7 +80,7 @@ object Seerah {
         SeerahStop("place", "هنا المنزل", "بركت الناقة عند مكان المسجد.", listOf("place"), Land.MADINAH, SeerahCamera(at = 1f, far = 2.0f, head = -24f, pitch = -19f)),
         SeerahStop("build", "بناء المسجد", "بنوه بإيديهم، والنبي ﷺ معاهم.", listOf("build"), null, SeerahCamera(x = 5f, z = -5.5f, head = 200f, pitch = 1f)),
         SeerahStop("brick", "لبن وجريد وجذوع نخل", "الحيطان طوب لبن، والسقف جريد، والأعمدة جذوع نخل.", listOf("brick"), null, SeerahCamera(x = 6.6f, z = 7.6f, head = 238f, pitch = 5f)),
-        SeerahStop("minbar", "المنبر والجذع", "المنبر من خشب الأثل، وجنبه الجذع اللي كان ﷺ يخطب عليه.", listOf("trunk", "minbar"), null, SeerahCamera(x = -2.6f, z = 9.2f, head = 208f, pitch = -4f)),
+        SeerahStop("minbar", "المنبر والجذع", "المنبر من خشب الأثل، وجنبه الجذع اللي كان ﷺ يخطب عليه.", listOf("trunk", "minbar"), null, SeerahCamera(x = -2.6f, z = 9.2f, head = 206f, pitch = -14f)),
         SeerahStop("rawdah", "الروضة", "انت واقف ناحية بيته ﷺ، والمنبر قدامك على الشمال.", listOf("rawdah"), null, SeerahCamera(x = 6.8f, z = 10.6f, head = 256f, pitch = -2f)),
         SeerahStop("suffa", "أهل الصفة", "مكان مظلل في آخر المسجد، كان بيت للي مالهمش بيت.", listOf("suffa"), null, SeerahCamera(x = 2.6f, z = -3.4f, head = -16f, pitch = 1f)),
         SeerahStop("prayer", "الصلاة فيه", "ربنا يكتبلنا زيارته.", listOf("prayer"), null, SeerahCamera(x = -9.5f, z = -8.2f, head = 142f, pitch = 3f))
