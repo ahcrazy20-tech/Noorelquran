@@ -312,15 +312,17 @@ private fun Hall(renderer: MosqueRenderer, lifecycle: Lifecycle, onReady: (Boole
                 renderer.onReady = { ok -> post { told(ok) } }
                 renderer.onSlow = { post { limit = 540; narrow(limit) } }
                 setRenderer(renderer)
+                renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
                 surface = this
             }
         }
     )
     DisposableEffect(surface, lifecycle) {
         val s = surface
-        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) s?.onResume() else if (e == Lifecycle.Event.ON_PAUSE) s?.onPause() }
+        val pacer = s?.let { com.example.ui.components.FramePacer(it) }
+        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) { s?.onResume(); pacer?.start() } else if (e == Lifecycle.Event.ON_PAUSE) { pacer?.stop(); s?.onPause() } }
         if (s != null) lifecycle.addObserver(watch)
-        onDispose { lifecycle.removeObserver(watch) }
+        onDispose { pacer?.stop(); lifecycle.removeObserver(watch) }
     }
 }
 

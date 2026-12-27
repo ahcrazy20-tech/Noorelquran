@@ -3,12 +3,7 @@ package com.example.ui.deep
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,7 +17,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -74,8 +72,17 @@ fun AmbientSky(enabled: Boolean, isDark: Boolean, modifier: Modifier = Modifier)
     var minuteTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(60_000); minuteTick++ } }
     val phase = remember(minuteTick) { DayPhase.now() }
-    val twinkle = rememberInfiniteTransition(label = "sky")
-    val t by twinkle.animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    val stars = phase == DayPhase.NIGHT || phase == DayPhase.FAJR
+    // This lies over every page: a real animation here would keep the phone drawing all day.
+    // The stars change four times a second, only at night and only while someone looks.
+    var t by remember { mutableFloatStateOf(0f) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val calm = LocalContext.current.let { c -> remember(minuteTick) { c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true } }
+    LaunchedEffect(stars, calm, lifecycle) {
+        if (stars && !calm) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) { delay(250); t = (t + 0.25f / 6f) % 1f }
+        }
+    }
     val strength = if (isDark) 0.16f else 0.10f
     Canvas(modifier.fillMaxSize()) {
         val h = size.height * 0.38f
@@ -88,7 +95,7 @@ fun AmbientSky(enabled: Boolean, isDark: Boolean, modifier: Modifier = Modifier)
             ),
             size = androidx.compose.ui.geometry.Size(size.width, h)
         )
-        if (phase == DayPhase.NIGHT || phase == DayPhase.FAJR) {
+        if (stars) {
             // A handful of fixed stars that breathe slowly.
             for (i in 0 until 18) {
                 val sx = ((i * 73 + 17) % 100) / 100f * size.width

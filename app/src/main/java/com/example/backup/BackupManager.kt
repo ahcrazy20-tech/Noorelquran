@@ -329,7 +329,7 @@ class BackupManager private constructor(private val context: Context) {
         private const val KEEP = 4
         /** Every SharedPreferences file that holds the user's own data. AI keys ("noor_ai") only on request. */
         val PREF_FILES = listOf(
-            "noor_settings", "noor_khatmat", "noor_khatmah_track", "noor_stats", "noor_highlights", "noor_hifz",
+            "noor_settings", "noor_hub", "noor_khatmat", "noor_khatmah_track", "noor_stats", "noor_highlights", "noor_hifz",
             "noor_alerts", "noor_player", "noor_word_meanings", "noor_journal", "noor_playlists", "noor_library",
             "noor_deep", "noor_weak_words", "noor_confusions",
             "noor_daily", "noor_salah", "noor_hifz_plan", "noor_qiyam",

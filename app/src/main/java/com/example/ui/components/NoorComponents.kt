@@ -131,7 +131,8 @@ fun MiniPlayerBar(
     onPlayPause: () -> Unit,
     onNextAfterRepeat: () -> Unit,
     onStop: () -> Unit,
-    progress: Float? = null,
+    /** Read only while drawing: the clock moves many times a second. */
+    progress: (() -> Float?)? = null,
     onPrevAyah: (() -> Unit)? = null,
     onNextAyah: (() -> Unit)? = null,
     onOpen: (() -> Unit)? = null
@@ -181,7 +182,7 @@ fun MiniPlayerBar(
                     )
                     if (progress != null) {
                         androidx.compose.material3.LinearProgressIndicator(
-                            progress = { progress.coerceIn(0f, 1f) },
+                            progress = { (progress() ?: 0f).coerceIn(0f, 1f) },
                             color = GoldPrimary,
                             trackColor = GoldPrimary.copy(alpha = 0.15f),
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
