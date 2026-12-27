@@ -93,6 +93,10 @@ rest() {
   echo "at rest, $1: $N pictures, $(( (B - A) * 10 )) ms of processor"
 }
 rests() {
+  # As on a real phone: the rest of the test runs with animations off.
+  adb shell settings put global animator_duration_scale 1; restsOf "$1"; adb shell settings put global animator_duration_scale 0
+}
+restsOf() {
   fresh; sleep 5; rest "$1 today by day"; open hub 6; rest "$1 hub"; open mushaf 8; rest "$1 mushaf"
   open cinema 15; adb shell input keyevent KEYCODE_BACK; sleep 3; open mushaf 6; rest "$1 mushaf reciting"; open today 6; rest "$1 today reciting"
   adb shell input keyevent KEYCODE_HOME; sleep 4; rest "$1 reciting behind another app"

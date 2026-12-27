@@ -77,7 +77,10 @@ fun AmbientSky(enabled: Boolean, isDark: Boolean, modifier: Modifier = Modifier)
     // The stars change four times a second, only at night and only while someone looks.
     var t by remember { mutableFloatStateOf(0f) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    val calm = LocalContext.current.let { c -> remember(minuteTick) { c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true } }
+    val calm = LocalContext.current.let { c -> remember(minuteTick) { 
+        c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true ||
+            android.provider.Settings.Global.getFloat(c.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    } }
     LaunchedEffect(stars, calm, lifecycle) {
         if (stars && !calm) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             while (true) { delay(250); t = (t + 0.25f / 6f) % 1f }

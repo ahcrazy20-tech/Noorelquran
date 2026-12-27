@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -330,7 +331,9 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     val awaitingRepeat by viewModel.awaitingShadowRepeat.collectAsState()
     // Read only where it is drawn: reading it here would build the whole app again on every tick.
     val playClock = viewModel.playClock.collectAsState()
-    val played: () -> Float? = remember(playClock) { { playClock.value?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs } } }
+    // The clock moves ten times a second; the thin bar only needs a new picture when it is seen to grow.
+    val playedPart = remember(playClock) { derivedStateOf { playClock.value?.takeIf { it.durationMs > 0 }?.let { (it.positionMs * 300 / it.durationMs) / 300f } } }
+    val played: () -> Float? = remember(playedPart) { { playedPart.value } }
     var showFullPlayer by rememberSaveable { mutableStateOf(false) }
     val reciter by viewModel.selectedReciter.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
