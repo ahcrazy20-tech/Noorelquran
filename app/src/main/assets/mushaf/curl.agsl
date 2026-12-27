@@ -1,0 +1,90 @@
+// A sheet of the mushaf rolling over a cylinder while it is turned.
+// The sheet hangs left of the binding (x = uSpine). "s" is the distance from the binding along
+// the direction the sheet is pulled from; up to uFold the sheet lies flat, then it rolls over a
+// cylinder of radius uRadius and comes back upside down on top of itself.
+uniform shader content;
+uniform float2 uSize;
+uniform float uSpine;
+uniform float uLeaf;
+uniform float uFold;
+uniform float uRadius;
+uniform float uTilt;
+uniform float uGrab;
+uniform float uTwoPages;   // 1 = the picture right of the binding is the back of this sheet
+uniform float4 uPaper;
+
+const float PI = 3.14159265;
+
+// How far a point is outside the sheet; negative inside.
+float outside(float2 p) {
+    float2 mid = float2(uSpine - uLeaf * 0.5, uSize.y * 0.5);
+    float2 q = abs(p - mid) - float2(uLeaf * 0.5, uSize.y * 0.5);
+    return max(q.x, q.y);
+}
+
+float4 over(float4 top, float4 under) { return top + under * (1.0 - top.a); }
+
+float4 lit(float4 c, float k, float shine) {
+    return float4(min(c.rgb * k + shine * c.a, float3(c.a)), c.a);
+}
+
+float4 backOf(float2 p) {
+    if (uTwoPages > 0.5) return content.eval(float2(2.0 * uSpine - p.x, p.y));
+    // One page at a time: the back is plain paper with the ink showing faintly through.
+    float4 ink = content.eval(p);
+    return mix(uPaper * ink.a, ink, 0.10);
+}
+
+float4 main(float2 q) {
+    float2 d = float2(-cos(uTilt), sin(uTilt));
+    float s = dot(q - float2(uSpine, uGrab), d);
+    float past = s - uFold;
+    float r = max(uRadius, 0.5);
+
+    // The page to the right of the binding is not part of this sheet.
+    float4 below = float4(0.0);
+    float roll = 1.0;                       // darkness left by the sheet above this point
+    float4 sheet = float4(0.0);
+
+    if (past < r) {
+        // The upper half of the roll and the part that already lies face down.
+        float a = past > 0.0 ? PI - asin(clamp(past / r, 0.0, 1.0)) : PI;
+        float u = past > 0.0 ? a * r : PI * r - past;
+        float2 p = q + d * (uFold + u - s);
+        float far = outside(p);
+        if (far < 0.0) {
+            float up = past > 0.0 ? -cos(a) : 1.0;     // 1 = faces the light, 0 = edge of the roll
+            float shine = 0.10 * smoothstep(0.35, 0.8, up) * (1.0 - smoothstep(0.8, 1.0, up));
+            sheet = lit(backOf(p), 0.70 + 0.30 * smoothstep(0.0, 0.9, up), shine);
+        } else {
+            roll = 1.0 - 0.34 * exp(-far / (r * 0.55 + 2.0)) * smoothstep(0.0, 8.0, r);
+        }
+        if (sheet.a < 0.999) {
+            // The face of the sheet, flat and then climbing the roll.
+            float b = past > 0.0 ? asin(clamp(past / r, 0.0, 1.0)) : 0.0;
+            float2 f = past > 0.0 ? q + d * (uFold + b * r - s) : q;
+            if (outside(f) < 0.0) {
+                float4 face = lit(content.eval(f), (1.0 - 0.38 * (1.0 - cos(b))) * roll, 0.0);
+                below = face;
+            }
+        }
+    }
+    float4 c = over(sheet, below);
+    if (c.a < 0.999) {
+        // The shadow the roll drops on the page being uncovered (or on the facing page).
+        float gone = past - r;
+        float dark = 0.0;
+        if (past >= r) {
+            dark = 0.42 * exp(-gone / (r * 0.7 + 1.0)) * smoothstep(0.0, 10.0, r);
+            float2 e = float2(uSpine, uGrab) + d * (uFold + r);
+            float2 along = float2(-d.y, d.x);
+            e += along * dot(q - e, along);
+            dark *= 1.0 - smoothstep(0.0, r, outside(e));
+        } else {
+            dark = 1.0 - roll;
+        }
+        if (q.y < 0.0 || q.y > uSize.y) dark = 0.0;
+        c = over(c, float4(0.0, 0.0, 0.0, dark));
+    }
+    return c;
+}

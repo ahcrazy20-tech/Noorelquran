@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -303,6 +305,8 @@ internal fun MushafPageFrame(
     hiddenIds: Set<Int>,
     hintFirstWord: Boolean,
     immersive: Boolean,
+    /** One of two facing pages: joined to the other at the binding, and always shown whole. */
+    openBook: Boolean = false,
     onAyahTap: (Ayah) -> Unit,
     onAyahLongPress: (Ayah) -> Unit,
     onTajweedTap: ((TajweedHit) -> Unit)?,
@@ -325,9 +329,22 @@ internal fun MushafPageFrame(
             .fillMaxSize()
             // The block of sheets under the page, thicker on the side that holds more pages.
             .drawBehind { drawPageStack(pageNumber, rightHand, edgeColor, colors.paper) }
-            .padding(horizontal = if (immersive) 5.dp else 9.dp, vertical = if (immersive) 4.dp else 6.dp)
+            .then(
+                when {
+                    !openBook -> Modifier.padding(horizontal = if (immersive) 5.dp else 9.dp, vertical = if (immersive) 4.dp else 6.dp)
+                    // Room for the stacked sheets on the outer side only.
+                    rightHand -> Modifier.absolutePadding(right = 9.dp, top = 4.dp, bottom = 4.dp)
+                    else -> Modifier.absolutePadding(left = 9.dp, top = 4.dp, bottom = 4.dp)
+                }
+            )
             .drawBehind { drawPageShadow() }
-            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 6.dp))
+            .clip(
+                when {
+                    !openBook -> AbsoluteRoundedCornerShape(6.dp)
+                    rightHand -> AbsoluteRoundedCornerShape(topRight = 6.dp, bottomRight = 6.dp)
+                    else -> AbsoluteRoundedCornerShape(topLeft = 6.dp, bottomLeft = 6.dp)
+                }
+            )
             .background(colors.paper)
             .drawBehind { drawPaper(grain, colors.paper) }
             .drawWithContent {
@@ -358,7 +375,7 @@ internal fun MushafPageFrame(
             HorizontalRule(palette)
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 // Only a phone held sideways scrolls the page; in portrait the whole page always fits.
-                val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                val landscape = !openBook && androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
                     android.content.res.Configuration.ORIENTATION_LANDSCAPE && maxWidth > maxHeight
                 val page: @Composable (Modifier) -> Unit = { mod ->
                     MushafPage(

@@ -398,6 +398,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     fun setMushafDisplayMode(mode: MushafDisplayMode) = prefs.update { it.copy(displayMode = mode) }
 
     fun setTajweedColors(enabled: Boolean) = prefs.update { it.copy(tajweedColors = enabled) }
+    fun setTwoPages(enabled: Boolean) = prefs.update { it.copy(twoPages = enabled) }
     fun setNaturalMadd(enabled: Boolean) = prefs.update { it.copy(naturalMadd = enabled) }
     fun setKeepScreenOn(enabled: Boolean) = prefs.update { it.copy(keepScreenOn = enabled) }
     fun setMushafFontSize(size: Float) = prefs.update { it.copy(mushafFontSize = size.coerceIn(18f, 44f)) }
@@ -557,6 +558,11 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** True while the page-by-page mushaf is on screen (volume keys then turn pages). */
+    /** The mushaf lies open on two pages: the app's bars make room for it. */
+    private val _openBook = MutableStateFlow(false)
+    val openBook: StateFlow<Boolean> = _openBook.asStateFlow()
+    fun setOpenBook(open: Boolean) { _openBook.value = open }
+
     @Volatile var mushafPageVisible: Boolean = false
     private val _pageTurns = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val pageTurns: kotlinx.coroutines.flow.SharedFlow<Int> = _pageTurns

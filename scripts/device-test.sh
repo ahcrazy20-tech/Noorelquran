@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; esac
 
 crashes() {
   echo "== crashes =="
@@ -85,7 +85,7 @@ echo "$R" | grep -q "PLAYING" || { echo "::error::nothing plays: stopping here";
 shot c1_cinema; sleep 4; shot c2_cinema; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2; shot c3_cinema_paused; alive cinema
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell input keyevent KEYCODE_BACK
 
-if [ "$ONLY" != haram ]; then
+if [ -z "$ONLY" ] || [ "$ONLY" = mosque ]; then
 echo "== the mosque =="
 # The emulator draws in software: give the hall time to be baked.
 adb shell settings put system accelerometer_rotation 0
@@ -106,6 +106,25 @@ adb shell dumpsys gfxinfo $PKG | grep -m3 -E 'Total frames|Janky' ; adb shell du
 adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_MEDIA_STOP; alive mosque_closed
 fi
 [ "$ONLY" = mosque ] && crashes
+
+echo "== the sheets of the mushaf =="
+if [ -z "$ONLY" ] || [ "$ONLY" = book ]; then
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
+fresh; open mushaf 5; shot p0_page
+# A slow finger, photographed while it still holds the sheet: from the lower corner, then the upper one.
+held() { adb shell input swipe $2 $3 $4 $5 6000 & sleep "$6"; shot "$1"; wait $!; sleep 2; }
+held p1_lifted 150 1500 900 1350 1.5; held p2_rolling 150 1500 1000 1300 4; shot p3_turned; held p4_upper 150 850 900 950 3; held p5_back 900 1400 150 1400 3
+adb shell settings put system user_rotation 1; sleep 7; shot p6_open_book; alive open_book
+SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); LW=${SIZE#*x}; LH=${SIZE%x*}
+held p7_book_rolling $((LW * 24 / 100)) $((LH * 75 / 100)) $((LW * 75 / 100)) $((LH * 65 / 100)) 3; shot p8_book_turned
+held p9_book_landing $((LW * 24 / 100)) $((LH * 25 / 100)) $((LW * 85 / 100)) $((LH * 35 / 100)) 5
+held pa_book_back $((LW * 75 / 100)) $((LH * 70 / 100)) $((LW * 25 / 100)) $((LH * 60 / 100)) 3; alive book_turned
+adb shell input tap $((LW / 2 + LW * 12 / 100)) $((LH * 4 / 100)); sleep 2; shot pb_book_bar
+adb shell settings put system user_rotation 0; sleep 5; shot pc_upright; alive book_closed
+adb logcat -d -s Mushaf:* | tail -4
+adb logcat -d -s Mushaf:* | grep -q "mushaf bend" || { echo "::error::the sheets of the mushaf stay flat"; FAIL=1; }
+fi
+[ "$ONLY" = book ] && crashes
 
 echo "== the Haram =="
 way() { adb logcat -d -s Haram:* | grep -c "On the way: $1"; }
