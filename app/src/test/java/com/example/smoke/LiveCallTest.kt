@@ -102,7 +102,11 @@ class LiveCallTest {
     }
 
     @After
-    fun shut() { scope.cancel(); runCatching { server.shutdown() } }
+    fun shut() {
+        // The settings are one for all the tests of this process.
+        AiSettingsStore.get(app).update { it.copy(keys = emptyMap()) }
+        scope.cancel(); runCatching { server.shutdown() }
+    }
 
     private fun until(what: String, ok: () -> Boolean) {
         val end = System.nanoTime() + 20_000_000_000L
