@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
@@ -32,22 +33,25 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun SceneView(
-    scene: Scene, photo: Bitmap?, timeline: AyahTimeline?, caption: Caption, highlight: Boolean,
-    modifier: Modifier = Modifier, clock: (elapsedMs: Long) -> Long
+    /** Null: nothing is drawn behind the words. */ scene: Scene?, photo: Bitmap?, timeline: AyahTimeline?, caption: Caption, highlight: Boolean,
+    modifier: Modifier = Modifier, onFrame: ((placeMs: Long) -> Unit)? = null, clock: (elapsedMs: Long) -> Long
 ) {
     val context = LocalContext.current
     BoxWithConstraints(modifier.clipToBounds()) {
         val w = constraints.maxWidth.coerceAtLeast(2)
         val h = constraints.maxHeight.coerceAtLeast(2)
         val renderer by produceState<SceneRenderer?>(null, scene, photo, w, h) {
-            value = withContext(Dispatchers.Default) { SceneRenderer(scene, w, h, photo) }
+            value = if (scene == null) null else withContext(Dispatchers.Default) { SceneRenderer(scene, w, h, photo) }
         }
-        val painter = remember(w, h, highlight) { AyahPainter(context, w, h, highlight) }
+        val painter = remember(w, h, highlight, scene == null) { AyahPainter(context, w, h, highlight, shade = scene == null) }
+        val told by rememberUpdatedState(onFrame)
+        val place by rememberUpdatedState(clock)
         var elapsed by remember { mutableLongStateOf(0L) }
         LaunchedEffect(Unit) {
             val start = withFrameMillis { it }
             while (true) {
                 withFrameMillis { elapsed = it - start }
+                told?.invoke(place(elapsed))
                 // Thirty pictures a second are plenty for clouds and stars, and kinder to the battery.
                 delay(16)
             }

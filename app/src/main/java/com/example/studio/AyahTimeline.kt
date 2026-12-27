@@ -23,6 +23,16 @@ class AyahTimeline(val surah: Int, val slides: List<Slide>) {
 
     fun indexAt(ms: Long): Int = slides.indexOfLast { it.startMs <= ms }.coerceAtLeast(0)
 
+    /** The ayah and the word (from 1) being recited at [ms]. */
+    fun wordAt(ms: Long): Pair<Int, Int> {
+        val i = indexAt(ms)
+        val s = slides[i]
+        var before = 0
+        var k = i - 1
+        while (k >= 0 && slides[k].ayah == s.ayah) before += slides[k--].words.size
+        return s.ayah to before + s.wordAt(ms).coerceAtLeast(0) + 1
+    }
+
     /** The place to show when nothing moves: near [ms], but not while a slide is still fading in or out. */
     fun settled(ms: Long): Long {
         val s = slides[indexAt(ms)]

@@ -29,7 +29,9 @@ enum class Scene(val arabicName: String, val glyph: String) {
     DESERT("غروب الصحراء", "🏜️"),
     RAIN("مطر", "🌧️"),
     ORNAMENT("زخرفة", "✨"),
-    PHOTO("صورة من عندك", "🖼️")
+    PHOTO("صورة من عندك", "🖼️"),
+    /** The places of the prophets' stories; only for ayat that tell them. Drawn by StoryPainter, not here. */
+    STORY("مشهد القصة", "🎞️")
 }
 
 /**
@@ -79,7 +81,7 @@ class SceneRenderer(val scene: Scene, private val w: Int, private val h: Int, pr
             Scene.DESERT -> dust(c, t, 0xFFFFE3B0.toInt(), drift = 0.012f, rise = 0.004f)
             Scene.RAIN -> rain(c, t)
             Scene.ORNAMENT -> { ornament(c, t); dust(c, t, 0xFFE9C46A.toInt(), drift = 0.002f, rise = 0.018f) }
-            Scene.PHOTO -> dust(c, t, 0xFFFFFFFF.toInt(), drift = 0.004f, rise = 0.008f)
+            Scene.PHOTO, Scene.STORY -> dust(c, t, 0xFFFFFFFF.toInt(), drift = 0.004f, rise = 0.008f)
         }
         // Quiets the picture behind the words.
         fill.shader = null
@@ -149,7 +151,7 @@ class SceneRenderer(val scene: Scene, private val w: Int, private val h: Int, pr
                     c.drawCircle(x, y, r, fill)
                 }
             }
-            Scene.ORNAMENT, Scene.PHOTO -> {
+            Scene.ORNAMENT, Scene.PHOTO, Scene.STORY -> {
                 sky(c, intArrayOf(0xFF031713.toInt(), 0xFF0A352B.toInt(), 0xFF072720.toInt(), 0xFF020F0C.toInt()), floatArrayOf(0f, 0.45f, 0.7f, 1f))
                 glow(c, fw / 2, fh * 0.46f, 700 * u, 0xFF2F8F73.toInt(), 80)
                 frame(c)

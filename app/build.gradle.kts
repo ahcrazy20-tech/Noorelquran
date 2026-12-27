@@ -23,7 +23,7 @@ android {
     targetSdk = 36
     // CI builds get an ever-increasing versionCode so in-app updates install over the old version.
     versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 3
-    versionName = "9.1"
+    versionName = "9.3"
 
     buildConfigField("boolean", "STORE", storeBuild.toString())
 
@@ -156,6 +156,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  testImplementation(libs.mockwebserver)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

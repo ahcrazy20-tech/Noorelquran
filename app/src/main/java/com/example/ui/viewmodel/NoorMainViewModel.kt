@@ -513,6 +513,10 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     /** The story that the search asked the stories page to open. */
     var storyToOpen: String? = null
 
+    /** The story being watched as a film, and the scene it starts from. */
+    val storyFilm = MutableStateFlow<Pair<String, Int>?>(null)
+    fun watchStory(key: String, part: Int = 0) { storyFilm.value = key to part }
+
     /** Plays ayat from different places one after the other: a story of the Quran, or one of its scenes. */
     fun playParts(parts: List<com.example.stories.StoryPart>) {
         viewModelScope.launch {
@@ -1315,10 +1319,11 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun navigate(target: String) { _nav.tryEmit(target) }
 
-    private val _videoRequests = kotlinx.coroutines.flow.MutableSharedFlow<Triple<Int, Int, Int>>(extraBufferCapacity = 1)
-    /** (surah, from ayah, to ayah) to open in the video studio. */
-    val videoRequests: kotlinx.coroutines.flow.SharedFlow<Triple<Int, Int, Int>> = _videoRequests
-    fun makeVideo(surah: Int, from: Int, to: Int = from) { _videoRequests.tryEmit(Triple(surah, from, to)) }
+    private val _videoRequests = kotlinx.coroutines.flow.MutableSharedFlow<VideoRequest>(extraBufferCapacity = 1)
+    /** Ayat to open in the video studio; [story]: with the places of the prophets' stories. */
+    data class VideoRequest(val surah: Int, val from: Int, val to: Int, val story: Boolean)
+    val videoRequests: kotlinx.coroutines.flow.SharedFlow<VideoRequest> = _videoRequests
+    fun makeVideo(surah: Int, from: Int, to: Int = from, story: Boolean = false) { _videoRequests.tryEmit(VideoRequest(surah, from, to, story)) }
 
     private val _agentRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
     /** Spoken requests that change something: the assistant shows them for confirmation. */
@@ -1610,6 +1615,25 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun surahName(n: Int) = surahMeta(n).nameArabic
+
+    // =====================================================================
+    // LIVE CALL (Gemini Live)
+    // =====================================================================
+
+    val live: com.example.live.LiveCall by lazy {
+        com.example.live.LiveCall(app, viewModelScope, object : com.example.live.LiveHost {
+            override fun livePause() { speaker.stop(); if (isPlaying.value) player.pause() }
+            override fun liveResume() = player.resume()
+            override fun liveStop() = player.stop()
+            override val liveReciting: Boolean get() = isPlaying.value
+            override fun liveRun(action: com.example.agent.AgentAction) = com.example.agent.AgentExecutor.run(app, action, this@NoorMainViewModel)
+            override suspend fun liveTafsir(surah: Int, ayah: Int): Pair<String, String>? =
+                tafsirFor(surah, ayah)?.takeIf { it.isNotBlank() }?.let { prefs.current.tafsirSource.arabicName to it }
+            override fun livePrayers(): String? = _prayerDay.value?.let { day ->
+                com.example.domain.Prayer.entries.filter { it.isObligatory }.joinToString("، ") { "${it.arabicName} ${day.today.formatted(it)}" } + ". " + nextPrayerSentence()
+            }
+        })
+    }
 
     private suspend fun executeVoice(cmd: com.example.domain.VoiceCommand): String {
         return when (cmd) {
@@ -2208,6 +2232,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         super.onCleared()
         speech.stop()
         voiceSpeech.stop()
+        live.end()
         if (_khushu.value) com.example.util.KhushuMode.apply(app, false)
     }
 

@@ -26,7 +26,7 @@ data class Caption(val title: String = "", val subtitle: String = "")
  * Writes the ayat over a scene, lighting each word as it is recited. The words are drawn into a
  * bitmap that is redrawn only when their colours change: the soft shadow is the slow part.
  */
-class AyahPainter(context: Context, private val w: Int, private val h: Int, private val highlight: Boolean = true) {
+class AyahPainter(context: Context, private val w: Int, private val h: Int, private val highlight: Boolean = true, /** A soft shade behind the words, for bright films. */ private val shade: Boolean = false) {
 
     private fun font(context: Context, id: Int, or: Typeface): Typeface = runCatching { ResourcesCompat.getFont(context, id) }.getOrNull() ?: or
     private val quran = font(context, R.font.uthmanic_hafs, Typeface.SERIF)
@@ -42,6 +42,10 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; setShadowLayer(10 * u, 0f, 2 * u, 0xCC000000.toInt()) }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val blit = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val veil = Paint(Paint.DITHER_FLAG)
+    private var shadeHalf = 0f
+    /** Words still to come. */
+    private val next = if (shade) 0xB8FFFCF2.toInt() else NEXT
 
     private var layer: Bitmap? = null
     private var layerKey = ""
@@ -64,6 +68,13 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
         val b = layer ?: return
         val x = (w - b.width) / 2f
         val top = h * 0.47f - layerHeight / 2f
+        if (shade) {
+            // It stretches slowly with the length of the ayah and never blinks between two of them.
+            val half = layerHeight / 2f + 150 * u
+            shadeHalf = if (shadeHalf == 0f) half else shadeHalf + (half - shadeHalf) * 0.08f
+            veil.shader = android.graphics.LinearGradient(0f, h * 0.47f - shadeHalf, 0f, h * 0.47f + shadeHalf + 60 * u, intArrayOf(0, 0x54000000, 0x54000000, 0), floatArrayOf(0f, 0.3f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, h * 0.47f - shadeHalf, w.toFloat(), h * 0.47f + shadeHalf + 60 * u, veil)
+        }
         c.save()
         c.clipRect(0f, top, w.toFloat(), top + layerHeight)
         c.drawBitmap(b, x, top, blit)
@@ -108,8 +119,8 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
             val color = when {
                 !highlight || i < word - 1 -> READ
                 i == word - 1 -> mix(NOW, READ, p)
-                i == word -> mix(NEXT, NOW, p)
-                else -> NEXT
+                i == word -> mix(next, NOW, p)
+                else -> next
             }
             s.setSpan(ForegroundColorSpan(color), at, at + w.text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             at += w.text.length + 1

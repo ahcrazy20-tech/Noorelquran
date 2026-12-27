@@ -137,7 +137,7 @@ fun CinemaScreen(viewModel: NoorMainViewModel, onClose: () -> Unit) {
                         RoundButton(Icons.Default.SkipNext, "الآية التالية", 54.dp) { touches++; viewModel.skipAyah(1) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Scene.entries.filter { it != Scene.PHOTO }.forEach { s ->
+                        Scene.entries.filter { it != Scene.PHOTO && it != Scene.STORY }.forEach { s ->
                             Box(
                                 Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = if (s == scene) 0.38f else 0.14f))
                                     .clickable(onClickLabel = s.arabicName) { touches++; picked = s }.testTag("cinema_${s.name}"),
