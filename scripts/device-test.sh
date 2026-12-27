@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: alarms]"*) ONLY=alarms;; esac
 
 crashes() {
   echo "== crashes =="
@@ -253,6 +253,7 @@ open live 5; shot q0_live; alive live; adb shell input keyevent KEYCODE_BACK; sl
 fi
 [ "$ONLY" = live ] && crashes
 
+if [ "$ONLY" != alarms ]; then # every screen, then straight to what rings by itself
 echo "== qiyam prayer page =="
 open qiyam 3; for i in 1 2; do adb shell input swipe 540 1700 540 500 300; sleep 1; done
 tap "ابدأ الصلاة"; shot y1_qiyam_prayer; tap "الركعة التالية"; shot y2_qiyam_next; tap "كفاية كده"; sleep 1; shot y3_qiyam_done
@@ -354,6 +355,8 @@ adb shell am force-stop $PKG; adb shell cmd statusbar expand-settings; sleep 2
 echo "from a stopped app:"; adb shell cmd statusbar click-tile $TILE; R=$(playing); echo "$R"; adb shell cmd statusbar collapse
 echo "$R" | grep -q PLAYING || { echo "::error::the tile did not start the recitation"; FAIL=1; }
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG; open today 4
+
+fi
 
 echo "== a routine starts by itself, with the app closed =="
 adb shell am force-stop $PKG
