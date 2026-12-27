@@ -65,6 +65,6 @@ jobs:
         run: |
           sudo apt-get install -y -qq imagemagick > /dev/null 2>&1 || true
           for f in shots/*.png; do
-            convert "$f" -resize 420x -quality 72 /tmp/s.jpg || continue
+            convert "$f" -resize 392000@ -quality 72 /tmp/s.jpg || continue
             echo "SHOT-BEGIN $(basename "$f" .png)"; base64 -w 4000 /tmp/s.jpg; echo "SHOT-END"
           done

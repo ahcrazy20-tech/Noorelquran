@@ -46,6 +46,8 @@ class HaramRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var hall: Program? = null
     private var people: Program? = null
     private var broken = false
+    /** Empty pictures before the shaders are made, so that the main thread never waits for them (see MosqueRenderer). */
+    private var empties = 0
     private var width = 1
     private var height = 1
     private var empty = 0
@@ -67,6 +69,10 @@ class HaramRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         broken = false; told = false; fade = 0f; frames = 0
+        empties = EMPTIES
+    }
+
+    private fun prepare() {
         try {
             val common = "#version 300 es\n" + asset("common.glsl")
             mataf = program(VERTEX, common + asset("mataf.glsl"))
@@ -105,6 +111,11 @@ class HaramRenderer(private val context: Context) : GLSurfaceView.Renderer {
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) { width = w; height = h; frames = 0 }
 
     override fun onDrawFrame(gl: GL10?) {
+        if (empties > 0) {
+            GLES30.glClearColor(0f, 0f, 0f, 1f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            if (--empties > 0) return
+            prepare()
+        }
         val now = SystemClock.uptimeMillis()
         val dt = min((now - last).coerceAtLeast(1), 100L) / 1000f
         last = now
@@ -227,6 +238,7 @@ class HaramRenderer(private val context: Context) : GLSurfaceView.Renderer {
         const val EYE = 1.65f
         const val FULL = 1080
         private const val SMALLEST = 270
+        private const val EMPTIES = 4
         private val DARK = floatArrayOf(0f, 0f, 0f)
         private const val VERTEX = "#version 300 es\nvoid main() { vec2 p = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 4.0 - 1.0; gl_Position = vec4(p, 0.0, 1.0); }"
 

@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -423,11 +424,24 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
 
     if (showVoice) com.example.ui.screens.VoiceAssistantSheet(viewModel, palette, onDismiss = { showVoice = false })
 
+    // Two facing pages of the mushaf need the whole screen.
+    val bookOpen by viewModel.openBook.collectAsState()
+    val barsView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(bookOpen) {
+        val window = (barsView.context as? android.app.Activity)?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, barsView) }
+        if (bookOpen && bars != null) {
+            bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (bookOpen) bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+
     Scaffold(
         containerColor = palette.background,
         snackbarHost = { SnackbarHost(snackbarHostState) { androidx.compose.material3.Snackbar(it, Modifier.testTag("snackbar")) } },
         topBar = {
-            TopAppBar(
+            if (!bookOpen) TopAppBar(
                 title = {
                     Text(
                         text = OVERLAY_TITLES[overlay] ?: destination.title,
@@ -459,7 +473,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             )
         },
         bottomBar = {
-            Column {
+            if (!bookOpen) Column {
                 val playing = nowPlaying
                 val surahName = playing?.let { p -> QuranStaticCatalog.allSurahs.firstOrNull { it.number == p.surah }?.nameArabic }
                 val streaming = stream
