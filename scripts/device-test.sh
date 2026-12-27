@@ -139,8 +139,9 @@ R=$(adb shell dumpsys media_session | grep -A25 "$PKG" | grep -m1 -E 'state=Play
 adb shell input keyevent KEYCODE_BACK; sleep 2
 for s in nuh:3:ARK sulayman:2:PALACE kahf:1:CAVE yusuf:4:PRISON yusuf:0:SKY zakariyya:0:MIHRAB dhulqarnayn:1:BARRIER ukhdud:0:TRENCH salih:2:ROCK; do IFS=: read -r a b c <<< "$s"; film "$a:$b" "$c" 5; done
 echo "== a story saved as a video =="
-adb logcat -c; adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab story:yahya:0 | grep Error; sleep 12; shot f_before_save; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 4; on "🎬 احفظ" || { adb shell input tap 540 500; sleep 3; }; tap "🎬 احفظ"; sleep 8; shot f_studio; tap "اعمل الفيديو"
-VIDEO=; T0=$(date +%s); for i in $(seq 1 90); do sleep 5; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 noor_19_7 | tr -d '\r'); [ -n "$VIDEO" ] && break; done
+# The last scene of its story, and a touch only once it is drawn: building a world holds the whole emulator.
+adb logcat -c; adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab story:yahya:2 | grep Error; for i in $(seq 1 20); do adb logcat -d -s Story:* | grep -qE ": [0-9]+x[0-9]+ in" && break; sleep 1; done; sleep 2; shot f_before_save; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 4; on "🎬 احفظ" || { adb shell input tap 540 500; sleep 3; }; tap "🎬 احفظ"; sleep 8; shot f_studio; tap "اعمل الفيديو"
+VIDEO=; T0=$(date +%s); for i in $(seq 1 90); do sleep 5; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 noor_3_39 | tr -d '\r'); [ -n "$VIDEO" ] && break; done
 echo "saved in $(( $(date +%s) - T0 ))s: $VIDEO"; sleep 3; shot f_saved; alive story_video; adb logcat -d -s Story:* | tail -4
 which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
 if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/story.mp4; then
