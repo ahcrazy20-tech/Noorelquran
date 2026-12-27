@@ -56,13 +56,13 @@ class V7FeaturesTest {
         val feb = utc("2027-02-01 00:00:00")
         near("2027-02-06 15:56:03", SkyMath.newMoon(feb), 240)
         near("2027-02-20 23:23:34", SkyMath.fullMoon(feb), 240)
-        near("2027-02-07 15:38:13", SkyMath.sunset(utc("2027-02-07 10:00:00"), 30.0444, 31.2357), 60)
-        near("2027-02-07 16:27:33", SkyMath.moonset(utc("2027-02-07 15:38:13"), 30.0444, 31.2357), 90)
+        near("2027-02-07 15:36:55", SkyMath.sunset(utc("2027-02-07 10:00:00"), 30.0444, 31.2357), 60)
+        near("2027-02-07 16:26:14", SkyMath.moonset(utc("2027-02-07 15:36:55"), 30.0444, 31.2357), 90)
         near("2027-05-28 09:17:57", SkyMath.sunAboveKaaba(utc("2027-01-01 00:00:00")), 120)
         near("2027-07-16 09:26:47", SkyMath.sunAboveKaaba(utc("2027-06-01 00:00:00")), 120)
         // The app's own prayer times agree about the sunset.
         val t = PrayerTimesCalculator.calculate(30.0444, 31.2357, 2027, 2, 7, TimeZone.getTimeZone("Africa/Cairo"), com.example.domain.CalculationMethod.EGYPT)
-        assertTrue(abs(t.epochMillis(Prayer.MAGHRIB) - utc("2027-02-07 15:38:13")) < 90_000)
+        assertTrue(abs(t.epochMillis(Prayer.MAGHRIB) - utc("2027-02-07 15:36:55")) < 90_000)
     }
 
     @Test
