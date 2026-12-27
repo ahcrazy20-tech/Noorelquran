@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: alarms]"*) ONLY=alarms;; esac
 
 crashes() {
   echo "== crashes =="
@@ -85,6 +85,32 @@ done
 
 # A new process that has already been told "later" about the published version.
 fresh() { adb shell am force-stop $PKG; open today 9; adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1; adb shell cat /sdcard/w.xml | grep -q "لاحقاً" && { adb shell input keyevent KEYCODE_BACK; sleep 2; }; }
+
+# How much the phone works while nobody touches it: pictures drawn and processor time in ten seconds.
+rest() {
+  adb shell dumpsys gfxinfo $PKG reset >/dev/null; A=$(adb shell cat "/proc/$(adb shell pidof $PKG)/stat" | awk '{print $14 + $15}'); sleep 10
+  B=$(adb shell cat "/proc/$(adb shell pidof $PKG)/stat" | awk '{print $14 + $15}'); N=$(adb shell dumpsys gfxinfo $PKG | grep -m1 'Total frames rendered' | grep -oE '[0-9]+')
+  echo "at rest, $1: $N pictures, $(( (B - A) * 10 )) ms of processor"
+}
+rests() {
+  # As on a real phone: the rest of the test runs with animations off.
+  adb shell settings put global animator_duration_scale 1; restsOf "$1"; adb shell settings put global animator_duration_scale 0
+}
+restsOf() {
+  fresh; sleep 5; rest "$1 today by day"; open hub 6; rest "$1 hub"; open mushaf 8; rest "$1 mushaf"
+  open cinema 15; adb shell input keyevent KEYCODE_BACK; sleep 3; open mushaf 6; rest "$1 mushaf reciting"; open today 6; rest "$1 today reciting"
+  adb shell input keyevent KEYCODE_HOME; sleep 4; rest "$1 reciting behind another app"
+  adb shell input keyevent KEYCODE_MEDIA_STOP
+  [ "$ONLY" = rest ] || return 0
+  NOW=$(adb shell date +%s | tr -d '\r'); adb shell cmd alarm set-time $(( (NOW / 86400 * 86400 + 21 * 3600) * 1000 )); fresh; sleep 5; rest "$1 today at night"
+  adb shell cmd alarm set-time $(( NOW * 1000 ))
+}
+if [ "$ONLY" = rest ]; then
+  echo "== at rest: the version before, then this one =="
+  if curl -sfL -o /tmp/before.apk https://github.com/ahcrazy20-tech/noorelquran/releases/download/v9.1-249/NoorAlMurattil-9.1-249.apk; then adb install -r -d /tmp/before.apk && rests "before"; adb install -r -d -g "$APK"; else echo "the version before could not be fetched"; fi
+fi
+if [ -z "$ONLY" ] || [ "$ONLY" = rest ]; then rests "now"; fi
+[ "$ONLY" = rest ] && { open hub 6; shot hub_near; crashes; }
 
 echo "== any sound at all =="
 fresh; open cinema 15
@@ -202,6 +228,7 @@ adb logcat -d -s Mushaf:* | grep -q "mushaf bend" || { echo "::error::the sheets
 fi
 [ "$ONLY" = book ] && crashes
 
+if [ -z "$ONLY" ] || [ "$ONLY" = haram ]; then
 echo "== the Haram =="
 way() { adb logcat -d -s Haram:* | grep -c "On the way: $1"; }
 until_() { for i in $(seq 1 "$2"); do [ "$(way "$1")" -ge 1 ] && return; sleep 3; done; echo "::error::never happened in the Haram: $1"; FAIL=1; }
@@ -216,6 +243,7 @@ tap "امشي"; until_ STONE 40; shot g3_stone; sleep 5; shot g4_tawaf; until_ C
 tap "تخطّي"; sleep 3; shot g7_maqam; tap "صلّيت"; sleep 4; shot g8_safa; tap "ابدأ السعي"; sleep 4; shot g9_sai; until_ GREEN 40; shot ga_green; until_ HILL 60; shot gb_marwa
 adb logcat -d -s Haram:* | tail -12; alive haram_walk
 adb shell input keyevent KEYCODE_BACK; sleep 2; alive haram_closed
+fi
 [ "$ONLY" = haram ] && crashes
 
 if [ -z "$ONLY" ] || [ "$ONLY" = live ]; then
@@ -225,6 +253,7 @@ open live 5; shot q0_live; alive live; adb shell input keyevent KEYCODE_BACK; sl
 fi
 [ "$ONLY" = live ] && crashes
 
+if [ "$ONLY" != alarms ]; then # every screen, then straight to what rings by itself
 echo "== qiyam prayer page =="
 open qiyam 3; for i in 1 2; do adb shell input swipe 540 1700 540 500 300; sleep 1; done
 tap "ابدأ الصلاة"; shot y1_qiyam_prayer; tap "الركعة التالية"; shot y2_qiyam_next; tap "كفاية كده"; sleep 1; shot y3_qiyam_done
@@ -326,6 +355,8 @@ adb shell am force-stop $PKG; adb shell cmd statusbar expand-settings; sleep 2
 echo "from a stopped app:"; adb shell cmd statusbar click-tile $TILE; R=$(playing); echo "$R"; adb shell cmd statusbar collapse
 echo "$R" | grep -q PLAYING || { echo "::error::the tile did not start the recitation"; FAIL=1; }
 adb shell input keyevent KEYCODE_MEDIA_STOP; adb shell am force-stop $PKG; open today 4
+
+fi
 
 echo "== a routine starts by itself, with the app closed =="
 adb shell am force-stop $PKG

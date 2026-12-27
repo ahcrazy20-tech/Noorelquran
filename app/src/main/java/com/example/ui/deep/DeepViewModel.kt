@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,12 +50,9 @@ class DeepViewModel(application: Application) : AndroidViewModel(application) {
     private val hifzStore = HifzStore.get(app)
     val hifz = hifzStore.state
 
-    private val _corpus = MutableStateFlow<QuranCorpus?>(null)
-    val corpus: StateFlow<QuranCorpus?> = _corpus.asStateFlow()
-
-    init {
-        viewModelScope.launch { _corpus.value = QuranCorpus.get(app) }
-    }
+    /** Every word of the Quran, prepared when the first page that needs it opens, not each time the app starts. */
+    val corpus: StateFlow<QuranCorpus?> = kotlinx.coroutines.flow.flow<QuranCorpus?> { emit(QuranCorpus.get(app)) }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Lazily, QuranCorpus.peek())
 
     fun updateSettings(transform: (DeepSettings) -> DeepSettings) {
         settingsStore.update(transform)

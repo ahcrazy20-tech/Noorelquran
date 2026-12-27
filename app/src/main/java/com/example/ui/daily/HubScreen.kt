@@ -2,7 +2,9 @@ package com.example.ui.daily
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,10 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.daily.HubMemory
 import com.example.domain.ArabicText
 import com.example.ui.deep.Label
 import com.example.ui.deep.Title
@@ -119,6 +124,13 @@ object Hub {
 fun HubScreen(khushuOn: Boolean, onOpen: (String) -> Unit) {
     val palette = LocalNoorPalette.current
     var query by rememberSaveable { mutableStateOf("") }
+    var only by rememberSaveable { mutableStateOf<HubGroup?>(null) }
+    val memory = HubMemory.get(LocalContext.current)
+    val use by memory.use.collectAsState()
+    // The order stays while the page is open, so that nothing moves under the finger; pins show at once.
+    val recent = remember { memory.use.value.recent }
+    val near = remember(use.pinned) { use.copy(recent = recent).near.mapNotNull { key -> Hub.items.firstOrNull { it.key == key } } }
+    val pin: (String) -> Unit = { key -> memory.update { it.togglePin(key) } }
     val found = remember(query) { Hub.search(query) }
     DailyPage(palette) {
         OutlinedTextField(
@@ -131,39 +143,77 @@ fun HubScreen(khushuOn: Boolean, onOpen: (String) -> Unit) {
             modifier = Modifier.fillMaxWidth().testTag("hub_search")
         )
         if (query.isBlank()) {
-            HubGroup.entries.forEach { group ->
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("الكل", only == null, palette) { only = null }
+                HubGroup.entries.forEach { g -> Choice(g.title, only == g, palette, Modifier.testTag("hub_only_${g.name}")) { only = if (only == g) null else g } }
+            }
+            if (only == null) {
+                if (near.isNotEmpty()) {
+                    Title(if (use.pinned.isEmpty()) "آخر اللي فتحته" else "اللي بتستخدمه", palette, Modifier.padding(top = 4.dp))
+                    Near(near, use.pinned, palette, onOpen, pin)
+                }
+                Label("دوس مطوّلاً على أي ميزة تثبّتها هنا.", palette)
+            }
+            HubGroup.entries.filter { only == null || it == only }.forEach { group ->
                 Title(group.title, palette, Modifier.padding(top = 4.dp))
-                Grid(found.filter { it.group == group }, khushuOn, palette, onOpen)
+                Grid(found.filter { it.group == group }, use.pinned, khushuOn, palette, onOpen, pin)
             }
         } else if (found.isEmpty()) {
             Label("مفيش ميزة بالاسم ده.", palette, Modifier.padding(16.dp))
         } else {
-            Grid(found, khushuOn, palette, onOpen)
+            Grid(found, use.pinned, khushuOn, palette, onOpen, pin)
         }
         com.example.ui.deep.BigAction("دوّر في الآيات والسور والقراء كمان", palette, Modifier.fillMaxWidth().testTag("hub_global"), filled = false) { onOpen("search") }
         Spacer(Modifier.height(12.dp))
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Grid(items: List<HubItem>, khushuOn: Boolean, palette: NoorPalette, onOpen: (String) -> Unit) {
+private fun Near(items: List<HubItem>, pinned: List<String>, palette: NoorPalette, onOpen: (String) -> Unit, onPin: (String) -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { item ->
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().clip(shape).background(palette.accent.copy(alpha = 0.12f))
+                            .combinedClickable(onLongClickLabel = pinLabel(item.key in pinned), onLongClick = { onPin(item.key) }) { onOpen(item.key) }
+                            .testTag("near_${item.key}").padding(vertical = 10.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(item.glyph, fontSize = 22.sp)
+                        Text((if (item.key in pinned) "📌 " else "") + item.title, color = palette.text, style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+private fun pinLabel(pinned: Boolean) = if (pinned) "إلغاء التثبيت" else "تثبيت في الأول"
+
+@Composable
+private fun Grid(items: List<HubItem>, pinned: List<String>, khushuOn: Boolean, palette: NoorPalette, onOpen: (String) -> Unit, onPin: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { item -> Tile(item, item.key == "khushu" && khushuOn, palette, Modifier.weight(1f).fillMaxHeight()) { onOpen(item.key) } }
+                row.forEach { item -> Tile(item, item.key == "khushu" && khushuOn, item.key in pinned, palette, Modifier.weight(1f).fillMaxHeight(), { onPin(item.key) }) { onOpen(item.key) } }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Tile(item: HubItem, on: Boolean, palette: NoorPalette, modifier: Modifier, onClick: () -> Unit) {
+private fun Tile(item: HubItem, on: Boolean, pinned: Boolean, palette: NoorPalette, modifier: Modifier, onPin: () -> Unit, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(
         modifier.clip(shape).background(palette.card)
             .border(1.dp, palette.accent.copy(alpha = if (on) 0.8f else 0.16f), shape)
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClickLabel = pinLabel(pinned), onLongClick = onPin, onClick = onClick)
             .testTag("menu_${item.key}")
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -172,7 +222,7 @@ private fun Tile(item: HubItem, on: Boolean, palette: NoorPalette, modifier: Mod
             Box(Modifier.size(34.dp).clip(CircleShape).background(palette.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                 Text(item.glyph, fontSize = 16.sp)
             }
-            Text(item.title + if (on) " • شغال" else "", color = palette.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Text((if (pinned) "📌 " else "") + item.title + if (on) " • شغال" else "", color = palette.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
         }
         Label(item.description, palette)
     }

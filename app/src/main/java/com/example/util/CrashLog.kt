@@ -46,8 +46,18 @@ object CrashLog {
         File(app.filesDir, FILE).writeText(
             "نور المرتل ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
                 "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}\n" +
-                "$why\n$description\nPSS ${last.pss / 1024} MB\n"
+                "$why\n$description\nPSS ${last.pss / 1024} MB\n" + waitingFor(last)
         )
+    }
+
+    /** For a freeze: what the main thread was doing, which is all that is needed to find the cause. */
+    private fun waitingFor(exit: android.app.ApplicationExitInfo): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || exit.reason != android.app.ApplicationExitInfo.REASON_ANR) return ""
+        return runCatching {
+            exit.traceInputStream?.bufferedReader()?.useLines { lines ->
+                lines.dropWhile { !it.startsWith("\"main\"") }.takeWhile { it.isNotBlank() }.take(45).joinToString("\n", prefix = "\n")
+            }
+        }.getOrNull().orEmpty()
     }
 
     private class Handler(val app: Context, val previous: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {

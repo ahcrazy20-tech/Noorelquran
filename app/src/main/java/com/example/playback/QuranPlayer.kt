@@ -140,10 +140,13 @@ class QuranPlayer private constructor(private val appContext: Context) {
     private class PlayRequest(val items: List<AyahAudio>, val repeatEach: Int, val speed: Float, val shadowing: Boolean, val loops: Int)
     private var lastRequest: PlayRequest? = null
 
+    /** With the screen off nobody follows the words, so the clock looks less often and lets the phone rest. */
+    @Volatile var onScreen = true
+
     private val ticker = object : Runnable {
         override fun run() {
             tick()
-            if ((controller?.mediaItemCount ?: 0) > 0) handler.postDelayed(this, if (_isPlaying.value) TICK_MS else 400L)
+            if ((controller?.mediaItemCount ?: 0) > 0) handler.postDelayed(this, if (_isPlaying.value && onScreen) TICK_MS else 400L)
         }
     }
 
