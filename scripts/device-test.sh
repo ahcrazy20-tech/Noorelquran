@@ -14,6 +14,11 @@ crashes() {
   echo "== crashes =="
   adb logcat -b crash -d | head -60
   adb logcat -b crash -d | grep -q "$PKG" && { echo "::error::the app crashed"; FAIL=1; }
+  # "isn't responding": what the main thread was waiting for.
+  for F in $(adb shell "grep -l 'Cmd line: $PKG' /data/anr/* 2>/dev/null"); do
+    echo "::error::the app stopped responding ($F)"; FAIL=1
+    adb shell cat "$F" | grep -A45 '^"main"' | head -60
+  done
   adb shell dumpsys activity exit-info $PKG | grep -E 'reason|description' | head -10
   exit $FAIL
 }
@@ -108,7 +113,8 @@ adb logcat -d -s Mosque:* | grep -qE "The hall (is ready|stays)" || { echo "::er
 adb shell dumpsys gfxinfo $PKG | grep -m3 -E 'Total frames|Janky' ; adb shell dumpsys meminfo $PKG | grep -E 'TOTAL PSS|EGL|GL mtrack|Graphics'
 adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_MEDIA_STOP; alive mosque_closed
 fi
-[ "$ONLY" = mosque ] && crashes
+# Both tags in one message: the mosque, then the Haram.
+[ "$ONLY" = mosque ] && case "$MESSAGE" in *"[device: haram]"*) ONLY=haram;; *) crashes;; esac
 
 echo "== the sheets of the mushaf =="
 if [ -z "$ONLY" ] || [ "$ONLY" = book ]; then
