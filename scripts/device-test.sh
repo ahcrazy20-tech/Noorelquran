@@ -32,6 +32,10 @@ adb shell getprop ro.build.version.sdk
 adb install -r -g "$APK" || exit 1
 # The dialog of such a wait would cover the buttons of the next steps; the traces are read at the end.
 adb shell settings put global hide_error_dialogs 1
+# A dialog from before that line, when the emulator's own System UI was slow to start, stays over every screen: its owner starts again.
+if adb shell dumpsys window windows | grep -q "Application Not Responding: com.android.systemui"; then
+  echo "::warning::the emulator's System UI hung while starting, before the app was opened"; adb shell pkill -f com.android.systemui; sleep 15
+fi
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
