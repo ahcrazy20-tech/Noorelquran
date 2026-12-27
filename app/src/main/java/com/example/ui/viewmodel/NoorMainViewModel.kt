@@ -1210,8 +1210,10 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val info = com.example.update.AppUpdater.check()
+                // Turning the phone asks again: an update that was put off for later stays so.
+                val known = _updateInfo.value?.versionName
                 _updateInfo.value = info
-                if (info != null) _updateDismissed.value = false
+                if (info != null && (manual || info.versionName != known)) _updateDismissed.value = false
                 else if (manual) _statusBannerMessage.value = "أنت تستخدم أحدث نسخة (${com.example.BuildConfig.VERSION_NAME})"
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
