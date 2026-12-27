@@ -71,6 +71,8 @@ class V8FeaturesTest {
     fun closedMosqueLeavesTheSoundAlone() {
         MosqueSound.open = false
         val stereo = processor(2)
+        stereo.queueInput(AudioProcessor.EMPTY_BUFFER) // the player starts with this
+        assertEquals(0, stereo.output.remaining())
         val a = samples(2000, 2)
         val want = ShortArray(4000).also { a.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer().get(it) }
         stereo.queueInput(a)

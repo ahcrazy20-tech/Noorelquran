@@ -137,6 +137,8 @@ class MosqueAudioProcessor : BaseAudioProcessor() {
     override fun onReset() { echo = null; amount = 0f }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // The player also hands over its shared empty buffer, which is the output buffer too before the first sound.
+        if (!inputBuffer.hasRemaining()) return
         val frames = inputBuffer.remaining() / (2 * channels)
         val output = replaceOutputBuffer(frames * 4)
         val open = MosqueSound.open
