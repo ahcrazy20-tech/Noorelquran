@@ -82,7 +82,9 @@ import com.example.ui.components.arabicNumber
 import com.example.ui.mosque.Chip
 import com.example.ui.mosque.Chips
 import com.example.ui.mosque.GOLD
+import com.example.ui.screens.ReportAnswerDialog
 import com.example.ui.theme.AmiriFontFamily
+import com.example.ui.theme.LocalNoorPalette
 import com.example.ui.viewmodel.NoorMainViewModel
 import com.example.ui.viewmodel.QuranAiCompanionViewModel
 import kotlin.math.PI
@@ -193,6 +195,12 @@ private fun Before(state: LiveState, hasKey: Boolean, refused: Boolean, call: Li
 @Composable
 private fun Talk(viewModel: NoorMainViewModel, call: LiveCall, state: LiveState) {
     val now by viewModel.nowPlaying.collectAsState()
+    // An answer the user reports: its words so far, which also hide the rest of it while it is still being said.
+    var reporting by remember { mutableStateOf<String?>(null) }
+    var hidden by remember { mutableStateOf<String?>(null) }
+    reporting?.let { said ->
+        ReportAnswerDialog(said, "Gemini Live", LocalNoorPalette.current, onDismiss = { reporting = null }, onReported = { hidden = said })
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(wordFor(state), color = GOLD, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.testTag("live_phase"))
         Spacer(Modifier.height(10.dp))
@@ -202,8 +210,12 @@ private fun Talk(viewModel: NoorMainViewModel, call: LiveCall, state: LiveState)
             val playing = now?.takeIf { state.phase == LivePhase.RECITING }
             if (playing != null) viewModel.verse(playing.surah, playing.ayah)?.let { AyahCard(it.surah, it.ayah, it.text) }
             else {
-                state.lines.takeLast(2).forEach { l ->
+                val shown = state.lines.takeLast(2).filter { l -> l.mine || hidden?.let { l.text.startsWith(it) } != true }
+                shown.forEach { l ->
                     Text(l.text, color = if (l.mine) SOFT else Color.White, style = if (l.mine) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                }
+                shown.lastOrNull { !it.mine }?.let { l ->
+                    Text("بلّغ عن الرد", color = SOFT, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { reporting = l.text }.padding(8.dp).testTag("live_report"))
                 }
                 state.cards.forEach { c ->
                     when (c) {

@@ -36,7 +36,9 @@ data class AiChatMessage(
     val unverified: List<String> = emptyList(),
     /** What the assistant offers to do; nothing is changed until the user agrees. */
     val actions: List<com.example.agent.AgentAction> = emptyList(),
-    val actionsState: ActionsState = ActionsState.WAITING
+    val actionsState: ActionsState = ActionsState.WAITING,
+    /** The user reported this answer: it is hidden, and later questions no longer carry it. */
+    val reported: Boolean = false
 )
 
 enum class ActionsState { WAITING, DONE, DECLINED }
@@ -234,7 +236,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
         val localUsable = localAi.isReady
         val localFirst = localUsable && (localAi.preferLocal.value || attempts.isEmpty() || !LocalAi.isOnline(getApplication()))
         _chatError.value = null
-        val history = _messages.value.filter { it.id != "welcome" && it.text.isNotBlank() }.takeLast(24)
+        val history = _messages.value.filter { it.id != "welcome" && it.text.isNotBlank() && !it.reported }.takeLast(24)
             .map { AiTurn(it.isUser, it.text) }
 
         val now = System.currentTimeMillis()
@@ -441,6 +443,9 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
         _messages.value = _messages.value.take(index)
         sendChatMessage(lastUser.text, readingContext, readingSurah, readingAyah)
     }
+
+    /** Hides an answer the user reported. */
+    fun hideReported(messageId: String) = updateMessage(messageId) { it.copy(reported = true) }
 
     private fun updateMessage(id: String, transform: (AiChatMessage) -> AiChatMessage) {
         _messages.value = _messages.value.map { if (it.id == id) transform(it) else it }

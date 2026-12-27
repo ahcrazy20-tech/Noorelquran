@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.example.BuildConfig
 import com.example.notifications.AdhanPlayerService
 import com.example.notifications.AdhanScheduler
 import com.example.notifications.AlertSettingsStore
@@ -232,7 +233,8 @@ private fun healthItems(context: Context, requestPermission: () -> Unit): List<H
         "استثناء من توفير البطارية", batteryOk, "التنبيهات تشتغل والموبايل نايم",
         "توفير البطارية ممكن يمنع الأذان أو يأخّره", "استثناء"
     ) {
-        val ok = runCatching {
+        // Google Play does not allow the direct question, so its build opens the system list.
+        val ok = !BuildConfig.STORE && runCatching {
             context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
         }.isSuccess
         if (!ok) runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }

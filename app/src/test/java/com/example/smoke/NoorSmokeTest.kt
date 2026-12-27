@@ -105,7 +105,7 @@ class NoorSmokeTest {
             openFromHub(key)
         }
         // v7.0 pages.
-        listOf("sky", "routines", "stories", "hajj").forEach { key ->
+        listOf("sky", "routines", "stories", "hajj", "privacy").forEach { key ->
             openFromHub(key)
         }
         // v6.0 pages. "search" is not a tile: it opens from the Today page and from the hub.
