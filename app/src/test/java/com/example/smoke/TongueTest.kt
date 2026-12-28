@@ -47,6 +47,15 @@ class TongueTest {
         says("البرتقال والتفاح", "البرتقال والتفاح")
     }
 
+    /** What the page says changes with the hour, so every hour is asked here. */
+    @Test
+    fun theQiblaBySunAndMoonAtAnyHour() {
+        for (sun in listOf(true, false)) for (turn in -180..180) {
+            val said = en.say(com.example.ui.sky.qiblaWords(turn.toDouble(), sun))
+            assertTrue(said, said.none { Dictionary.isArabicLetter(it) } && (if (sun) "the sun" else "the moon") in said)
+        }
+    }
+
     @Test
     fun theQuranAndTheDuasAreNeverTouched() {
         for (s in listOf(
