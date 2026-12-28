@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.MainActivity
 import com.example.data.prefs.NoorPreferences
 import com.example.i18n.Language
+import com.example.i18n.Meanings
 import com.example.i18n.Tongue
 import com.example.ui.daily.Hub
 import org.junit.After
@@ -59,7 +60,9 @@ class EnglishSmokeTest {
         compose.onNodeWithTag("nav_today").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Today").assertIsDisplayed()
         scenario.close()
-        val left = Tongue.dictionary!!.unknown.toList()
-        assertTrue("Still Arabic (${left.size}):\n" + left.joinToString("\n"), left.size <= 5)
+        // Names in their own writing, the heading of a surah and the letter that shows a colour stay as they are.
+        val own = Meanings.all.flatMap { listOf(it.language, it.translator) } + Language.entries.map { it.ownName } + "ب"
+        val left = Tongue.dictionary!!.unknown.filter { it !in own && !it.startsWith("سُورَةُ") }
+        assertTrue("Still Arabic (${left.size}):\n" + left.joinToString("\n"), left.isEmpty())
     }
 }
