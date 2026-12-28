@@ -7,11 +7,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [studioLast, filmLast, filmThenZakat, filmLastEnglish, filmEmpty, zakatOnly]
+        set: [loadedLast, loadedThenZakat, tourThenFilm, tourThenStudio, tourOnly, zakatThenFilm]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { java-version: '17', distribution: temurin }
       - run: base64 -d debug.keystore.base64 > debug.keystore
       - uses: gradle/actions/setup-gradle@v3
-      - run: gradle testDebugUnitTest --continue --tests com.example.smoke.ATmpTest.${{ matrix.set }} --tests "com.example.smoke.NoorSmokeTest.cairo*" -i | grep -E "TMP|PASSED|FAILED|Error|Exception|BUILD|at com.example" | cut -c1-600; exit ${PIPESTATUS[0]}
+      - run: gradle testDebugUnitTest --continue --tests com.example.smoke.ATmpTest.${{ matrix.set }} --tests com.example.smoke.BTmpTest --tests "com.example.smoke.NoorSmokeTest.cairo*" -i | grep -E "TMP|PASSED|FAILED|Error|Exception|BUILD|at com.example" | cut -c1-600; exit ${PIPESTATUS[0]}

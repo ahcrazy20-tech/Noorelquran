@@ -24,7 +24,7 @@ class ATmpTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
-    private fun visit(english: Boolean, first: List<String>, pages: List<String>) {
+    private fun visit(english: Boolean, first: List<String>, pages: List<String>, wait: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, com.example.playback.QuranPlaybackService::class.java))
         NoorPreferences.get(context).update { it.copy(hasSeenOnboarding = true) }
@@ -36,6 +36,7 @@ class ATmpTest {
             compose.onNodeWithTag("open_more").performClick(); compose.waitForIdle()
             compose.waitUntil(20_000) { compose.onAllNodesWithTag("snackbar").fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithTag("menu_$key").performScrollTo().performClick(); compose.waitForIdle()
+            if (wait && key == "myfilm") { runCatching { compose.waitUntil(40_000) { compose.onAllNodesWithTag("journey_export").fetchSemanticsNodes().isNotEmpty() } }; println("TMP film ready=${compose.onAllNodesWithTag("journey_export").fetchSemanticsNodes().size}"); compose.waitForIdle() }
             println("TMP $key preview=${compose.onAllNodesWithTag("journey_preview").fetchSemanticsNodes().size} empty=${compose.onAllNodesWithTag("journey_empty").fetchSemanticsNodes().size}")
         }
         compose.onNodeWithTag("nav_today").performClick(); compose.waitForIdle()
@@ -43,10 +44,12 @@ class ATmpTest {
         Tongue.set(context, Language.ARABIC)
     }
 
-    @Test fun studioLast() = visit(false, listOf("nav_mushaf"), listOf("studio"))
-    @Test fun filmLast() = visit(false, listOf("nav_mushaf"), listOf("myfilm"))
-    @Test fun filmThenZakat() = visit(false, listOf("nav_mushaf"), listOf("myfilm", "zakat"))
-    @Test fun filmLastEnglish() = visit(true, listOf("nav_mushaf"), listOf("myfilm"))
-    @Test fun filmEmpty() = visit(false, emptyList(), listOf("myfilm"))
-    @Test fun zakatOnly() = visit(false, listOf("nav_mushaf"), listOf("zakat"))
+    private val tour = listOf("language", "salah", "qiyam", "appointments", "hifzplan", "reciters", "sky", "routines", "stories", "hajj", "umrah", "teacher", "hisn", "kids", "home", "ramadan", "zakat")
+    private val tabs = listOf("nav_mushaf", "nav_tarteel_khatmah", "nav_ai_companion", "nav_prayer_adhkar", "nav_today")
+    @Test fun loadedLast() = visit(false, listOf("nav_mushaf"), listOf("myfilm"), true)
+    @Test fun loadedThenZakat() = visit(false, listOf("nav_mushaf"), listOf("myfilm", "zakat"), true)
+    @Test fun tourThenFilm() = visit(true, tabs, tour + "myfilm")
+    @Test fun tourThenStudio() = visit(true, tabs, tour + "studio")
+    @Test fun tourOnly() = visit(true, tabs, tour)
+    @Test fun zakatThenFilm() = visit(true, tabs, listOf("ramadan", "zakat", "myfilm"))
 }
