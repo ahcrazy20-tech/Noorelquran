@@ -61,6 +61,8 @@ class NoorSmokeTest {
         compose.onNodeWithTag("open_more").performClick()
         compose.waitForIdle()
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("snackbar").fetchSemanticsNodes().isEmpty() }
+        // The features page may still be on its way in after the last page's work: a person waits for it too.
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("menu_$key").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("menu_$key").performScrollTo().performClick()
         compose.waitForIdle()
     }
