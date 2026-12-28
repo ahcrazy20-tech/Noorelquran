@@ -129,7 +129,8 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
         if (depth > 6) return null
         // A sentence behind a sign or a number: "🎧 …", "٣. …".
         val lead = s.indexOfFirst(::isArabicLetter)
-        if (lead > 0) exact[s.substring(lead)]?.let { return around(digits(s.substring(0, lead)) + it) }
+        // After a bare number the word is counted, "١٩ دقيقة", and "دقيقة" alone is "one minute".
+        if (lead > 0 && !s.substring(0, lead).trimEnd().last().isDigit()) exact[s.substring(lead)]?.let { return around(digits(s.substring(0, lead)) + it) }
         for (p in patterns) {
             val places = p.fit(s) ?: continue
             fill(p, places, depth)?.let { return around(it) }
@@ -191,8 +192,10 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
         private const val SURE = 14
         private val ONE = Regex("(?<![\\d.,:/])1 (days|nights|hours|minutes|months|years|weeks|pages|surahs|prayers|times|chapters|scenes|people|ayat|adhkar)\\b")
 
-        /** "1 days" is "1 day". */
-        internal fun one(s: String): String = if ("1 " !in s) s else ONE.replace(s) { "1 " + when (val n = it.groupValues[1]) { "ayat" -> "ayah"; "adhkar" -> "dhikr"; "people" -> "person"; else -> n.dropLast(1) } }
+        private val COUNTED = Regex("(\\d) one (minute|day|scene)\\b")
+
+        /** "1 days" is "1 day", and "19 one minute" is "19 minutes". */
+        internal fun one(s: String): String = COUNTED.replace(s, "$1 $2s").let { t -> if ("1 " !in t) t else ONE.replace(t) { "1 " + when (val n = it.groupValues[1]) { "ayat" -> "ayah"; "adhkar" -> "dhikr"; "people" -> "person"; else -> n.dropLast(1) } } }
         private const val WEAK = 5
         private val NAMED = listOf("بصوت", "ختمة", "الشيخ")
         private const val NAME = 34
