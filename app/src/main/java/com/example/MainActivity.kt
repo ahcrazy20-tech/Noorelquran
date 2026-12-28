@@ -83,7 +83,7 @@ private val OVERLAYS = setOf(
     "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments",
     "studio", "ramadan", "zakat", "arqibla",
     "umrah", "kids", "search", "home", "hisn",
-    "sky", "routines", "stories", "hajj", "teacher", "language", "privacy"
+    "sky", "routines", "stories", "hajj", "teacher", "language", "privacy", "phonecheck"
 )
 
 private val OVERLAY_TITLES = mapOf(
@@ -126,7 +126,8 @@ private val OVERLAY_TITLES = mapOf(
     "privacy" to "الخصوصية والمصادر",
     "stories" to "قصص القرآن",
     "hajj" to "رفيق الحج",
-    "teacher" to "معلّمي", "language" to "اللغة"
+    "teacher" to "معلّمي", "language" to "اللغة",
+    "phonecheck" to "افحص موبايلي"
 )
 
 enum class NoorDestination(val label: String, val title: String, val icon: ImageVector, val tag: String) {
@@ -179,6 +180,10 @@ class MainActivity : ComponentActivity() {
         }
         return super.onKeyDown(keyCode, event)
     }
+
+    /** While the phone is being checked, a finger on a page would spoil the numbers or press something. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean =
+        if (com.example.ui.check.CheckGuard.blocks(ev.x, ev.y)) true else super.dispatchTouchEvent(ev)
 
     override fun onStop() {
         super.onStop()
@@ -257,6 +262,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     var showSeerah by rememberSaveable { mutableStateOf(false) }
     var showHaram by rememberSaveable { mutableStateOf(false) }
     var showCinema by rememberSaveable { mutableStateOf(false) }
+    var showFullPlayer by rememberSaveable { mutableStateOf(false) }
     val showStats = overlay == "stats"
 
     /** The pages under the open one, so that back returns to the page that opened it. */
@@ -279,6 +285,22 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             val under = (trail.split(',') + listOfNotNull(overlay)).filter { it.isNotEmpty() }
             trail = under.takeWhile { it != target }.joinToString(",")
             overlay = target
+        }
+    }
+
+    /** Shows one page alone, without counting it as opened by the person. */
+    fun showAlone(target: String) {
+        showVoice = false; showFullPlayer = false; showLive = false
+        showMosque = target == "mosque"; showHaram = target == "haram"; showSeerah = target == "seerah"; showCinema = target == "cinema"
+        if (target == "story") viewModel.watchStory("musa", 6) else viewModel.storyFilm.value = null
+        if (target == "hisn") viewModel.openHisn(null)
+        trail = ""
+        val dest = NoorDestination.entries.firstOrNull { it.name == target }
+        when {
+            dest != null -> { destination = dest; overlay = null }
+            target in OVERLAYS -> overlay = target
+            // The scenes cover the whole screen: under them stands the page of the check, which does nothing.
+            else -> overlay = "phonecheck"
         }
     }
 
@@ -311,6 +333,8 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             launch.tab?.startsWith("story:") == true -> launch.tab.split(':').let { t -> if (com.example.stories.Stories.byKey(t[1]) != null) viewModel.watchStory(t[1], t.getOrNull(2)?.toIntOrNull() ?: 0) }
             launch.tab == "live" -> showLive = true
             launch.tab == "hisn" -> { viewModel.openHisn(null); go("hisn") }
+            // phonecheck:go begins at once; phonecheck:go,hub,haram looks at those pages only.
+            launch.tab?.startsWith("phonecheck:go") == true -> { overlay = "phonecheck"; com.example.check.PhoneCheck.get(context).start(launch.tab.split(',').drop(1).toSet()) }
             launch.tab in OVERLAYS -> overlay = launch.tab
         }
     }
@@ -343,7 +367,6 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     // The clock moves ten times a second; the thin bar only needs a new picture when it is seen to grow.
     val playedPart = remember(playClock) { derivedStateOf { playClock.value?.takeIf { it.durationMs > 0 }?.let { (it.positionMs * 300 / it.durationMs) / 300f } } }
     val played: () -> Float? = remember(playedPart) { { playedPart.value } }
-    var showFullPlayer by rememberSaveable { mutableStateOf(false) }
     val reciter by viewModel.selectedReciter.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -604,6 +627,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                     onOpenAyah = { s, a -> viewModel.openAyah(s, a); go(NoorDestination.MUSHAF.name) }
                 )
                 "privacy" -> com.example.ui.legal.PrivacyScreen()
+                "phonecheck" -> com.example.ui.check.CheckScreen()
                 "a11y" -> com.example.ui.deep.AccessibleReaderScreen(viewModel, deep)
                 NoorDestination.MUSHAF.name -> if (deepSettings.accessibleMode) com.example.ui.deep.AccessibleReaderScreen(viewModel, deep) else MushafScreen(
                     viewModel = viewModel,
@@ -654,6 +678,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     if (showSeerah) com.example.ui.seerah.SeerahScreen(viewModel, onMushaf = { showSeerah = false; go("MUSHAF") }, onClose = { showSeerah = false })
     if (showHaram) com.example.ui.haram.HaramScreen(viewModel, onUmrah = { showHaram = false; go("umrah") }, onClose = { showHaram = false })
     if (showCinema) com.example.ui.studio.CinemaScreen(viewModel, onClose = { showCinema = false })
+    com.example.ui.check.CheckHost(viewModel, OVERLAYS, onBegin = library::stop, show = ::showAlone)
 }
 
 /** After a crash: say so once, and let the user send the report (it helps fix the cause). */

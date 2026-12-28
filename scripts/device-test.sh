@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: seerah]"*) ONLY=seerah; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: english]"*) ONLY=english; SCREENS=today;; *"[device: alarms]"*) ONLY=alarms;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: seerah]"*) ONLY=seerah; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: english]"*) ONLY=english; SCREENS=today;; *"[device: check]"*) ONLY=check; SCREENS=today;; *"[device: alarms]"*) ONLY=alarms;; esac
 
 crashes() {
   echo "== crashes =="
@@ -292,6 +292,32 @@ open language 4; tap "العربية"; sleep 2; shot z3_back
 grep_pref() { adb shell cat /data/data/$PKG/shared_prefs/noor_language.xml | tr -d "\n"; }; grep_pref; echo
 fi
 [ "$ONLY" = english ] && crashes
+
+if [ -z "$ONLY" ] || [ "$ONLY" = check ]; then
+echo "== the app checks the phone =="
+# Unplugged, as the check asks; the battery of the emulator gives a steady current.
+adb shell dumpsys battery unplug; adb shell dumpsys battery set level 80; adb shell settings put global animator_duration_scale 1
+fresh; open phonecheck 4; shot i0_check; before() { adb shell cat /data/data/$PKG/shared_prefs/noor_settings.xml | grep -E 'last_(page|surah|ayah)' | sort | md5sum; }; B=$(before)
+S=$(adb shell cat /data/data/$PKG/shared_prefs/noor_stats.xml | md5sum)
+# The whole of it once; in the long run a few pages of each kind.
+ASK=phonecheck:go; [ "$ONLY" = check ] || ASK=phonecheck:go,still,hub,MUSHAF,seerah
+adb logcat -c; adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab "$ASK" | grep Error
+sleep 12; shot i1_strip; for i in $(seq 1 180); do adb logcat -d -s PhoneCheck:* | grep -q "The check ended" && break; [ $i = 25 ] && shot i2_strip; sleep 5; done
+adb logcat -d -s PhoneCheck:* | cut -c1-420
+adb logcat -d -s PhoneCheck:* | grep -q "The check ended: DONE" || { echo "::error::the check did not finish"; FAIL=1; }
+sleep 3; shot i3_report; alive check
+adb shell input swipe 540 1700 540 700 300; sleep 1; shot i4_report; adb shell input swipe 540 1700 540 700 300; sleep 1; shot i5_report
+[ "$B" = "$(before)" ] || { echo "::error::the check moved the place in the mushaf"; FAIL=1; }
+[ "$S" = "$(adb shell cat /data/data/$PKG/shared_prefs/noor_stats.xml | md5sum)" ] || { echo "::error::the check was counted as reading"; FAIL=1; }
+tap "ابعت التقرير"; sleep 2; shot i6_share; adb shell input keyevent KEYCODE_BACK; sleep 1
+echo "-- stopped by its button --"
+adb logcat -c; adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab "phonecheck:go" | grep Error; sleep 5; tap "وقّف الفحص"; sleep 3
+adb logcat -d -s PhoneCheck:* | grep -q "The check ended: STOPPED" || { echo "::error::the button did not stop the check"; FAIL=1; }
+echo "-- closed in the middle --"
+adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab "phonecheck:go" | grep Error; sleep 5; adb shell am force-stop $PKG; open phonecheck 5; shot i7_closed; on "البرنامج اتقفل في نص الفحص" || { echo "::error::a check that was cut is not told"; FAIL=1; }
+adb shell dumpsys battery reset; adb shell settings put global animator_duration_scale 0
+fi
+[ "$ONLY" = check ] && crashes
 
 if [ "$ONLY" != alarms ]; then # every screen, then straight to what rings by itself
 echo "== qiyam prayer page =="

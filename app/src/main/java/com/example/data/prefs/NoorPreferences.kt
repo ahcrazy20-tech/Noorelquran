@@ -74,7 +74,8 @@ class NoorPreferences private constructor(context: Context) {
         val next = transform(_settings.value)
         if (next == _settings.value) return
         _settings.value = next
-        write(next)
+        // Pages turned by the check are not where the person stopped: they are never written down.
+        if (!com.example.check.PhoneCheck.running) write(next)
     }
 
     /** Counters that reset every day (tasbeeh / adhkar), keyed by "yyyyMMdd|key". */
