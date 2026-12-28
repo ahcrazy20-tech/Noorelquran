@@ -108,13 +108,16 @@ class PhoneCheckTest {
     @Test
     fun theCheckIsNotCountedAsReading() {
         val prefs = NoorPreferences.get(context)
+        // The store lives on from the tests before, with the file it opened then: read that one.
+        val written = NoorPreferences::class.java.getDeclaredField("prefs").apply { isAccessible = true }.get(prefs) as android.content.SharedPreferences
+        prefs.update { it.copy(lastPage = 49) }
         prefs.update { it.copy(lastPage = 50) }
         val pages = ReadingStats.get(context).snapshot.value.pagesEverRead
         PhoneCheck.running = true
         ReadingStats.get(context).recordPage(333)
         assertEquals(0L, KhatmahTracker.get(context).addDwell(333, 60_000))
         prefs.update { it.copy(lastPage = 333) }
-        assertEquals(50, context.getSharedPreferences("noor_settings", Context.MODE_PRIVATE).getInt("last_page", 0))
+        assertEquals(50, written.getInt("last_page", 0))
         assertTrue(CheckGuard.blocks(500f, 1500f))
         PhoneCheck.running = false
         prefs.update { it.copy(lastPage = 50) }
