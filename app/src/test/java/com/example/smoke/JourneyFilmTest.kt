@@ -3,6 +3,7 @@ package com.example.smoke
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.khatmah.Khatmah
 import com.example.data.khatmah.KhatmahKind
@@ -42,7 +43,10 @@ class JourneyFilmTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val today = 20_000L
 
-    @After fun back() = Tongue.choose(Language.ARABIC)
+    @After fun back() = speak(Language.ARABIC)
+
+    /** The language is Compose state: with no app running to announce the change, the next screen test waits for it for ever. */
+    private fun speak(to: Language) { Tongue.choose(to); Snapshot.sendApplyNotifications() }
 
     /** Pages 1-9 are surahs 1-9 here, page 10 holds three short ones. */
     private fun surahsOf(page: Int) = if (page == 10) listOf(112, 113, 114) else listOf(page)
@@ -157,7 +161,7 @@ class JourneyFilmTest {
 
     @Test
     fun theFilmSpeaksEnglish() {
-        Tongue.choose(Language.ENGLISH)
+        speak(Language.ENGLISH)
         val d = Tongue.dictionary!!
         val f = film()
         val short = journey(full, Span.MONTH)
