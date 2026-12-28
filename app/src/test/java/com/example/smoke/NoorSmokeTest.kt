@@ -71,6 +71,8 @@ class NoorSmokeTest {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, com.example.playback.QuranPlaybackService::class.java))
         // First launch shows the dedication intro; entering must open the main app.
+        // Another test in this process may have been past it already.
+        NoorPreferences.get(context).update { it.copy(hasSeenOnboarding = false) }
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
         compose.onNodeWithTag("enter_app_from_dua_button").performScrollTo().performClick()
