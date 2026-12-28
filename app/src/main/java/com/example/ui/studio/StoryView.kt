@@ -33,7 +33,7 @@ internal fun StoryView(surah: Int, timeline: AyahTimeline?, caption: Caption, hi
     FilmView(timeline, caption, highlight, modifier, { ms ->
         val (ayah, word) = timeline?.wordAt(ms) ?: (1 to 1)
         if (timeline == null) null else StoryFilm.at(surah, ayah, word)
-    }, clock)
+    }, clock = clock)
 
 /**
  * A film with words over it. [lookAt] is asked on every frame for what to show at that moment of the
@@ -42,7 +42,7 @@ internal fun StoryView(surah: Int, timeline: AyahTimeline?, caption: Caption, hi
 @Composable
 internal fun FilmView(
     timeline: AyahTimeline?, caption: Caption, highlight: Boolean, modifier: Modifier = Modifier,
-    lookAt: (placeMs: Long) -> Look?, clock: (elapsedMs: Long) -> Long
+    lookAt: (placeMs: Long) -> Look?, over: ((canvas: android.graphics.Canvas, width: Int, height: Int, placeMs: Long) -> Unit)? = null, clock: (elapsedMs: Long) -> Long
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -77,7 +77,7 @@ internal fun FilmView(
         SceneView(if (drawn) null else instead, null, timeline, caption, highlight, Modifier.fillMaxSize(), onFrame = { ms ->
             lookAt(ms)?.let { look -> renderer.look = look; if (!drawn) instead = look.world.instead }
             if (drawn && SystemClock.uptimeMillis() >= renderer.due) surface?.requestRender()
-        }, clock)
+        }, over, clock)
     }
     DisposableEffect(surface, lifecycle) {
         val s = surface

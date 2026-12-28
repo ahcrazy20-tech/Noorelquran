@@ -38,7 +38,9 @@ data class AyahAudio(
     /** Quran.com recording id when the reciter has a continuous full-surah recording. */
     val qdcId: Int? = null,
     /** Downloaded full-surah recording, when present. */
-    val surahFile: File? = null
+    val surahFile: File? = null,
+    /** Whose listening time this counts for. */
+    val reciterId: String = ""
 )
 
 data class NowPlaying(val surah: Int, val ayah: Int)
@@ -145,9 +147,23 @@ class QuranPlayer private constructor(private val appContext: Context) {
 
     private val ticker = object : Runnable {
         override fun run() {
+            count()
             tick()
             if ((controller?.mediaItemCount ?: 0) > 0) handler.postDelayed(this, if (_isPlaying.value && onScreen) TICK_MS else 400L)
         }
+    }
+
+    private val listening = com.example.data.stats.ListeningLog.get(appContext)
+    private var reciterId = ""
+    private var countedAt = 0L
+
+    /** Adds the time since the last look to the listening log, while a recitation sounds. */
+    private fun count() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val since = (now - countedAt).coerceIn(0L, 2_000L)
+        countedAt = now
+        val here = _nowPlaying.value ?: return
+        if (_isPlaying.value && _stream.value == null && !com.example.check.PhoneCheck.running) listening.heard(here.surah, reciterId, since)
     }
 
     private fun tick() {
@@ -219,6 +235,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            if (!isPlaying) listening.flush()
             if (isPlaying) _awaitingRepeat.value = false
         }
 
@@ -312,6 +329,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
         _awaitingRepeat.value = false
         PlaybackBridge.pauseAtEndOfEachAyah = shadowing
         val start = startIndex.coerceIn(0, items.lastIndex)
+        reciterId = items[start].reciterId
         _nowPlaying.value = NowPlaying(items[start].surah, items[start].ayah)
         _nowWord.value = null
         prepareJob?.cancel()
@@ -458,6 +476,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
 
     private fun startTicker() {
         handler.removeCallbacks(ticker)
+        countedAt = android.os.SystemClock.elapsedRealtime()
         handler.post(ticker)
     }
 

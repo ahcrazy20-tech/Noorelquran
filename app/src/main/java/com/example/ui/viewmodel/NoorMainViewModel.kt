@@ -483,7 +483,8 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
                 url = if (reciter.hasAyahFiles) downloads.ayahUrl(reciter, v.globalNumber) else "",
                 localFile = downloads.ayahFile(reciter.id, v.surah, v.ayah),
                 qdcId = reciter.qdcId,
-                surahFile = downloads.surahFile(reciter.id, v.surah)
+                surahFile = downloads.surahFile(reciter.id, v.surah),
+                reciterId = reciter.id
             )
         }
     }

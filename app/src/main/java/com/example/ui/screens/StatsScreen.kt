@@ -61,7 +61,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun StatsScreen(viewModel: NoorMainViewModel) {
+fun StatsScreen(viewModel: NoorMainViewModel, onFilm: () -> Unit = {}) {
     val palette = LocalNoorPalette.current
     val stats by viewModel.stats.collectAsState()
     LaunchedEffect(Unit) { viewModel.refreshStats() }
@@ -96,6 +96,10 @@ fun StatsScreen(viewModel: NoorMainViewModel) {
                     }
                 }
             }
+        }
+
+        item {
+            com.example.ui.deep.BigAction("🌠 شوف رحلتك في فيلم", palette, Modifier.fillMaxWidth(), onClick = onFilm)
         }
 
         item { WorshipCard(worship, palette) }

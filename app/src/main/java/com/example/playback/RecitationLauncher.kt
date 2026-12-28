@@ -47,7 +47,8 @@ object RecitationLauncher {
                 url = if (reciter.hasAyahFiles) files.ayahUrl(reciter, v.globalNumber) else "",
                 localFile = files.ayahFile(reciter.id, v.surah, v.ayah),
                 qdcId = reciter.qdcId,
-                surahFile = files.surahFile(reciter.id, v.surah)
+                surahFile = files.surahFile(reciter.id, v.surah),
+                reciterId = reciter.id
             )
         }
         withContext(Dispatchers.Main) {

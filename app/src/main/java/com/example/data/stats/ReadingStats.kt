@@ -55,6 +55,14 @@ class ReadingStats private constructor(private val context: Context) {
         refresh()
     }
 
+    /** The pages opened on each day (epoch day), and every page ever opened. */
+    fun pageDays(): Map<Long, Set<Int>> = prefs.all.entries.mapNotNull { (k, v) ->
+        val day = k.takeIf { it.startsWith("pages|") }?.let { epochDay(it.removePrefix("pages|")) } ?: return@mapNotNull null
+        day to (v as? Set<*>).orEmpty().mapNotNull { it.toString().toIntOrNull() }.toSet()
+    }.toMap()
+
+    fun everOpened(): Set<Int> = prefs.getString("ever", null).orEmpty().mapIndexedNotNull { i, c -> if (c == '1') i + 1 else null }.toSet()
+
     fun refresh() {
         _snapshot.value = compute()
     }
@@ -132,6 +140,15 @@ class ReadingStats private constructor(private val context: Context) {
             val c = Calendar.getInstance()
             c.add(Calendar.DAY_OF_YEAR, offsetDays)
             return "%04d%02d%02d".format(Locale.US, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        }
+
+        /** The epoch day of a [dayKey]. */
+        internal fun epochDay(key: String): Long? {
+            if (key.length != 8 || key.any { it !in '0'..'9' }) return null
+            val c = java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC"), Locale.US)
+            c.clear()
+            c.set(key.substring(0, 4).toInt(), key.substring(4, 6).toInt() - 1, key.substring(6).toInt())
+            return c.timeInMillis / 86_400_000L
         }
 
         @Volatile private var instance: ReadingStats? = null
