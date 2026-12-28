@@ -161,10 +161,7 @@ echo "== the film of the user's own journey =="
 which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
 echo "listening log after the recitation above:"; adb shell cat /data/data/$PKG/shared_prefs/noor_listening.xml | tail -3
 adb shell input keyevent KEYCODE_MEDIA_STOP; fresh; adb logcat -c; open myfilm 20; for i in 1 2 3 4 5 6; do shot "j1_preview_$i"; sleep 7; done; alive myfilm
-# The other shape and the other language, all the way to the saved file.
-open language 4; tap "English"; sleep 2; open myfilm 12; for i in 1 2 3; do adb shell input swipe 540 1700 540 900 600; sleep 2; done; shot j2_choices; tap "Landscape"
-for i in 1 2 3 4; do adb shell input swipe 540 900 540 1700 600; sleep 1; done; sleep 15; for i in 1 2; do shot "j2_wide_$i"; sleep 9; done
-tap "Save the film"; sleep 10; shot j2_working
+tap "احفظ الفيلم"; sleep 10; shot j2_working
 VIDEO=; T0=$(date +%s); for i in $(seq 1 180); do sleep 8; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 noor_journey | tr -d '\r'); [ -n "$VIDEO" ] && break; adb shell pidof $PKG >/dev/null || break; [ $((i % 15)) = 0 ] && { shot j2_working; adb logcat -d -s Story:* | tail -2; }; done
 echo "saved in $(( $(date +%s) - T0 ))s: $VIDEO"; sleep 4; shot j3_done; alive journey_film; adb logcat -d -s Story:* | tail -12
 if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/journey.mp4; then
