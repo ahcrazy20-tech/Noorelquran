@@ -51,7 +51,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.example.i18n.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -68,7 +68,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
+import com.example.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -363,7 +363,7 @@ fun MushafScreen(
                             if (tafsirState == TafsirAvailability.LOADING) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accent)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("جارٍ تحميل ${settings.tafsirSource.arabicName}…", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                Text("جارٍ تحميل ${com.example.i18n.Meanings.nameOr(settings.tafsirSource.arabicName)}…", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                             } else {
                                 Text(
                                     "التفسير يحتاج اتصالاً بالإنترنت لأول مرة فقط، والآيات متاحة دائماً.",
@@ -666,7 +666,7 @@ fun MushafScreen(
             viewModel = viewModel,
             palette = palette,
             page = pagerState.currentPage + 1,
-            tafsirName = settings.tafsirSource.arabicName,
+            tafsirName = com.example.i18n.Meanings.nameOr(settings.tafsirSource.arabicName),
             onOpenAyah = { v ->
                 showPageTafsir = false
                 openRef(v.surah, v.ayah)
@@ -1187,7 +1187,7 @@ private fun ReadingSettingsSheet(viewModel: NoorMainViewModel, palette: NoorPale
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("إظهار التفسير تحت كل آية", color = palette.text, style = MaterialTheme.typography.titleSmall)
-                    Text(settings.tafsirSource.arabicName, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                    Text(com.example.i18n.Meanings.nameOr(settings.tafsirSource.arabicName), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(
                     checked = settings.showTafsirByDefault,
@@ -1199,7 +1199,7 @@ private fun ReadingSettingsSheet(viewModel: NoorMainViewModel, palette: NoorPale
             Text("مصدر التفسير", color = palette.text, style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                 com.example.data.prefs.TafsirSource.entries.forEach { src ->
-                    ModeChip(src.arabicName.removePrefix("التفسير ").removePrefix("تفسير "), settings.tafsirSource == src, palette) {
+                    ModeChip(src.arabicName.removePrefix("التفسير ").removePrefix("تفسير "), settings.tafsirSource == src && com.example.i18n.Meanings.chosen == null, palette) {
                         viewModel.setTafsirSource(src)
                     }
                 }
@@ -1230,7 +1230,7 @@ private fun AyahActionSheet(
     var note by remember(ref) { mutableStateOf("") }
     var showNoteField by remember(ref) { mutableStateOf(false) }
 
-    LaunchedEffect(ref, settings.tafsirSource) {
+    LaunchedEffect(ref, settings.tafsirSource, com.example.i18n.Meanings.chosen) {
         tafsirLoading = true
         tafsir = viewModel.tafsirFor(ref.surah, ref.ayah)
         tafsirLoading = false
@@ -1296,7 +1296,7 @@ private fun AyahActionSheet(
                 ActionButton("نسخ", Icons.Default.ContentCopy, palette, Modifier.weight(1f)) {
                     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("آية", "﴿${ref.text}﴾ [$surahName: ${ref.ayah}]"))
-                    android.widget.Toast.makeText(context, "تم نسخ الآية", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, com.example.i18n.say("تم نسخ الآية"), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
             HighlightPicker(highlight, palette, onHighlight)
@@ -1349,7 +1349,7 @@ private fun AyahActionSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.MenuBook, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(settings.tafsirSource.arabicName, style = MaterialTheme.typography.titleSmall, color = palette.accent)
+                Text(com.example.i18n.Meanings.nameOr(settings.tafsirSource.arabicName), style = MaterialTheme.typography.titleSmall, color = palette.accent)
             }
             when {
                 tafsirLoading -> CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(22.dp), color = palette.accent, strokeWidth = 2.dp)

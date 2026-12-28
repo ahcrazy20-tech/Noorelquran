@@ -14,6 +14,6 @@ class PrayedReceiver : BroadcastReceiver() {
         SalahLog.get(context).set(SalahLog.dayFor(prayer), prayer, SalahStatus.ON_TIME)
         NotificationManagerCompat.from(context).apply { cancel(7002); cancel(7003) }
         com.example.widget.NoorWidgets.updateAll(context)
-        Toast.makeText(context, "تقبّل الله — اتسجلت صلاة ${prayer.arabicName} ✓", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, com.example.i18n.Tongue.say(context, "تقبّل الله — اتسجلت صلاة ${prayer.arabicName} ✓"), Toast.LENGTH_SHORT).show()
     }
 }

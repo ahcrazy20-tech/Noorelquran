@@ -24,7 +24,11 @@ object AiTasks {
 
     fun hasAnyEngine(context: Context): Boolean = hasKey(context) || LocalAi.get(context).isReady
 
-    suspend fun runJson(context: Context, prompt: String, timeoutMs: Long = 90_000L, imageJpegBase64: String? = null, system: String = SYSTEM): Outcome {
+    /** The explanations follow the language of the interface; the words of an ayah and the names in a given list stay Arabic. */
+    fun languageRule(): String = if (com.example.i18n.Tongue.arabic) "" else
+        "\n- اكتب كل الشروح والإجابات والعناوين باللغة ${com.example.i18n.Tongue.language.name} فقط. أما نص الآيات وكلماتها والأسماء المختارة من قائمة معطاة فتبقى بالعربية كما هي."
+
+    suspend fun runJson(context: Context, prompt: String, timeoutMs: Long = 90_000L, imageJpegBase64: String? = null, system: String = SYSTEM + languageRule()): Outcome {
         val settings = AiSettingsStore.get(context).current
         val local = LocalAi.get(context)
         // The phone model reads text only; photos always need the cloud.
