@@ -93,7 +93,7 @@ fun GlyphButton(glyph: String, palette: NoorPalette, active: Boolean = false, co
     Box(
         modifier = Modifier.size(38.dp).clip(CircleShape)
             .background(if (active) palette.accent else palette.accent.copy(alpha = 0.12f))
-            .clickable(onClickLabel = com.example.i18n.say(contentDescription), onClick = onClick),
+            .clickable(onClickLabel = contentDescription?.let { com.example.i18n.say(it) }, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Text(glyph, color = if (active) palette.background else palette.accent, fontWeight = FontWeight.Bold) }
 }
