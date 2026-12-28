@@ -35,6 +35,7 @@ object Legal {
         Source("الموديل اللي على الموبايل", "Qwen برخصة Apache 2.0، من litert-community على Hugging Face"),
         Source("الخطوط", "Amiri و Amiri Quran و Cairo برخصة SIL Open Font License"),
         Source("المسجد والحرم", "نماذج تقريبية مرسومة بالكود للتدريب، ومش مطابقة للمكان الحقيقي"),
+        Source("رحلة السيرة", "الأحاديث من صحيح البخاري بنصها. ارتفاعات الأرض من Terrain Tiles (Mapzen على AWS)، من بيانات NASA SRTM و USGS و GMTED2010 و ETOPO1. خط الطريق ومباني المسجد تقريبية، ولسه ماراجعهاش عالم"),
         Source("مشاهد قصص القرآن", "مشاهد تخيّلية للأماكن والطبيعة بس، مرسومة بالكود، ولسه ماراجعهاش عالم")
     )
 

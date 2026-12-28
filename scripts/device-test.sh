@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: alarms]"*) ONLY=alarms;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: seerah]"*) ONLY=seerah; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: alarms]"*) ONLY=alarms;; esac
 
 crashes() {
   echo "== crashes =="
@@ -74,7 +74,7 @@ import re, sys, xml.etree.ElementTree as E
 nodes = list(E.parse('/tmp/w.xml').iter('node'))
 # The whole text first: a button before a sentence that begins with the same word.
 for n in sorted(nodes, key=lambda n: n.get('text') != sys.argv[1]):
-    if n.get('text', '').startswith(sys.argv[1]):
+    if n.get('text', '').startswith(sys.argv[1]) or n.get('content-desc') == sys.argv[1]:
         a = list(map(int, re.findall(r'\d+', n.get('bounds')))); print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2); break
 PY
 )
@@ -256,6 +256,18 @@ adb shell pm grant $PKG android.permission.RECORD_AUDIO
 open live 5; shot q0_live; alive live; adb shell input keyevent KEYCODE_BACK; sleep 2; alive live_closed
 fi
 [ "$ONLY" = live ] && crashes
+
+if [ -z "$ONLY" ] || [ "$ONLY" = seerah ] || [ "$ONLY" = alarms ]; then
+echo "== the seerah journey =="
+open seerah 14; shot x1_seerah_road; alive seerah
+tap "كمّل الطريق"; sleep 8; shot x2_seerah_thawr
+for i in 1 2 3 4; do tap "كمّل الطريق"; sleep 2; done; sleep 8; shot x3_seerah_madinah
+for i in 1 2 3; do tap "كمّل الطريق"; sleep 2; done; tap "ادخل المسجد"; sleep 9; shot x4_seerah_mosque
+for i in 1 2; do tap "كمّل الطريق"; sleep 7; done; shot x5_seerah_minbar; alive seerah_mosque
+tap "عن الرحلة ومصادرها"; sleep 1; shot x6_seerah_sources
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2; alive seerah_closed
+fi
+[ "$ONLY" = seerah ] && crashes
 
 if [ -z "$ONLY" ] || [ "$ONLY" = teacher ] || [ "$ONLY" = alarms ]; then
 echo "== the teacher =="

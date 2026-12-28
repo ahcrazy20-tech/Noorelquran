@@ -252,6 +252,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showMosque by rememberSaveable { mutableStateOf(false) }
     var showLive by rememberSaveable { mutableStateOf(false) }
+    var showSeerah by rememberSaveable { mutableStateOf(false) }
     var showHaram by rememberSaveable { mutableStateOf(false) }
     var showCinema by rememberSaveable { mutableStateOf(false) }
     val showStats = overlay == "stats"
@@ -267,6 +268,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         if (target == "cinema") { showCinema = true; return }
         if (target == "mosque") { showMosque = true; return }
         if (target == "live") { showLive = true; return }
+        if (target == "seerah") { showSeerah = true; return }
         if (target == "haram") { showHaram = true; return }
         if (target == "khushu") { viewModel.setKhushu(!viewModel.khushu.value); return }
         val dest = NoorDestination.entries.firstOrNull { it.name == target }
@@ -301,6 +303,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             launch.tab == "voice" -> showVoice = true
             launch.tab == "cinema" -> showCinema = true
             launch.tab == "mosque" -> showMosque = true
+            launch.tab == "seerah" -> showSeerah = true
             launch.tab == "haram" -> showHaram = true
             // story:musa:6 is the seventh scene of that story, as a film.
             launch.tab?.startsWith("story:") == true -> launch.tab.split(':').let { t -> if (com.example.stories.Stories.byKey(t[1]) != null) viewModel.watchStory(t[1], t.getOrNull(2)?.toIntOrNull() ?: 0) }
@@ -626,7 +629,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
             )
         }
         com.example.ui.deep.AmbientSky(
-            enabled = deepSettings.timeOfDayColors && !showMosque && !showHaram && !showCinema && !showLive && overlay != "galaxy" && !(deepSettings.accessibleMode && overlay == null && destination == NoorDestination.MUSHAF),
+            enabled = deepSettings.timeOfDayColors && !showMosque && !showHaram && !showSeerah && !showCinema && !showLive && overlay != "galaxy" && !(deepSettings.accessibleMode && overlay == null && destination == NoorDestination.MUSHAF),
             isDark = palette.isDark
         )
         if (khushu) {
@@ -645,6 +648,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         onKey = { showLive = false; go(NoorDestination.AI_COMPANION.name) },
         onClose = { showLive = false }
     )
+    if (showSeerah) com.example.ui.seerah.SeerahScreen(viewModel, onMushaf = { showSeerah = false; go("MUSHAF") }, onClose = { showSeerah = false })
     if (showHaram) com.example.ui.haram.HaramScreen(viewModel, onUmrah = { showHaram = false; go("umrah") }, onClose = { showHaram = false })
     if (showCinema) com.example.ui.studio.CinemaScreen(viewModel, onClose = { showCinema = false })
 }

@@ -108,6 +108,20 @@ class NoorSmokeTest {
         listOf("sky", "routines", "stories", "hajj", "privacy").forEach { key ->
             openFromHub(key)
         }
+        // The seerah journey can be read stop by stop even where it cannot be drawn.
+        openFromHub("seerah")
+        compose.onNodeWithTag("seerah_unavailable").assertExists()
+        compose.onNodeWithTag("seerah_words").assertExists()
+        compose.onNodeWithTag("seerah_next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("seerah_ayah").assertExists()
+        compose.onNodeWithTag("seerah_about").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("seerah_sources").assertExists()
+        compose.onNodeWithTag("seerah_close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("nav_today").performClick()
+        compose.waitForIdle()
         // v9.4: the teacher begins with one press and shows today's lesson.
         openFromHub("teacher")
         compose.onNodeWithTag("teacher_start").performScrollTo().performClick()
