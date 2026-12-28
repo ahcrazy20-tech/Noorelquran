@@ -134,6 +134,8 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
             val places = p.fit(s) ?: continue
             fill(p, places, depth)?.let { return around(it) }
         }
+        // Each line stands alone, so a line that begins with "Gemini" does not take the others with it.
+        if ('\n' in s) s.split('\n').let { l -> l.map { find(it, depth + 1) }.let { said -> if (said.any { it != null }) return around(l.indices.joinToString("\n") { said[it] ?: l[it].also(::missing) }) } }
         if (lead > 0) find(s.substring(lead), depth + 1)?.let { return around(digits(s.substring(0, lead)) + it) }
         for (mark in JOINTS) if (mark in s) {
             val parts = s.split(mark)
@@ -190,7 +192,7 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
         private const val WEAK = 5
         private val NAMED = listOf("بصوت", "ختمة", "الشيخ")
         private const val NAME = 34
-        private val JOINTS = listOf("\n", " • ", " — ", ": ", " - ", "، ")
+        private val JOINTS = listOf(" • ", " — ", ": ", " - ", "، ")
         private val SOFT = setOf(": ", " - ", "، ")
         private val TIME = Regex("([٠-٩0-9]{1,2}:[٠-٩0-9]{2}) ?([صم])(?![\u0621-\u064A])")
 
