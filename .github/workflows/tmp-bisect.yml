@@ -1,0 +1,22 @@
+name: Bisect (temporary)
+on: { push: { branches: [ "claude/project-thread-0l404d" ] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        set:
+          - "--tests com.example.smoke.EnglishSmokeTest --tests com.example.smoke.NoorSmokeTest"
+          - "--tests com.example.smoke.JourneyFilmTest --tests com.example.smoke.NoorSmokeTest"
+          - "--tests com.example.smoke.NoorSmokeTest"
+          - "--tests com.example.smoke.JourneyFilmTest.everyMomentDraws --tests com.example.smoke.NoorSmokeTest"
+          - "--tests com.example.smoke.JourneyFilmTest.theFilmSpeaksEnglish --tests com.example.smoke.NoorSmokeTest"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { java-version: '17', distribution: temurin }
+      - run: base64 -d debug.keystore.base64 > debug.keystore
+      - uses: gradle/actions/setup-gradle@v3
+      - run: gradle testDebugUnitTest --continue ${{ matrix.set }}
