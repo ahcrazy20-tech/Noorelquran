@@ -40,6 +40,11 @@ class TongueTest {
         says("استعد للصلاة وتوضأ — ٤:١٥ م حسب توقيت الرياض", "Get ready and make wudu — 4:15 PM by the time of Riyadh")
         says("٥:٠٧ ص", "5:07 AM")
         says("٨٥٪", "85%")
+        says("🤍 الإحرام من الميقات", "🤍 Ihram from the miqat")
+        says("كل الجمعة الساعة ١٠:٠٠ ص", "Every Friday at 10:00 AM")
+        says("كل يوم بعد الفجر بـ٢٠ دقيقة", "Every day after Fajr by 20 minutes")
+        // Half a sentence is worse than an Arabic one.
+        says("البرتقال والتفاح", "البرتقال والتفاح")
     }
 
     @Test

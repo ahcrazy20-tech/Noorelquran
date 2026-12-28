@@ -105,9 +105,14 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
     fun say(text: String): String {
         if (text.none { isArabicLetter(it) || it in '٠'..'٩' }) return text
         synchronized(told) { told[text] }?.let { return it }
-        val out = find(text, 0) ?: text.also { if (com.example.BuildConfig.DEBUG && !vowelled(it) && it.length < 240) synchronized(unknown) { unknown += it } }
+        val out = find(text, 0)?.let { if (isArabicLetter(text.first())) it.replaceFirstChar(Char::uppercaseChar) else it } ?: text.also(::missing)
         synchronized(told) { told[text] = out }
         return out
+    }
+
+    /** Remembers what stays Arabic, for the test. */
+    private fun missing(s: String) {
+        if (com.example.BuildConfig.DEBUG && !vowelled(s) && s.length < 240 && s.any(::isArabicLetter)) synchronized(unknown) { unknown += s.trim() }
     }
 
     /** null: not one of the app's sentences. */
@@ -118,21 +123,23 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
         if (s.none(::isArabicLetter)) return around(digits(s))
         exact[s]?.let { return around(it) }
         TIME.matchEntire(s)?.let { return around(digits(it.groupValues[1]) + if (it.groupValues[2] == "ص") " AM" else " PM") }
+        TIME.replace(s) { digits(it.groupValues[1]) + if (it.groupValues[2] == "ص") " AM" else " PM" }.let { if (it != s) return find(it, depth + 1)?.let(::around) }
         // Vowel marks belong to the Quran, the hadith and the duas.
         if (vowelled(s) && !s.contains('﴿')) return null
         if (depth > 6) return null
+        // A sentence behind a sign or a number: "🎧 …", "٣. …".
+        val lead = s.indexOfFirst(::isArabicLetter)
+        if (lead > 0) exact[s.substring(lead)]?.let { return around(digits(s.substring(0, lead)) + it) }
         for (p in patterns) {
             val places = p.fit(s) ?: continue
             fill(p, places, depth)?.let { return around(it) }
         }
-        // A sentence behind a sign or a number: "🎧 …", "٣. …".
-        val lead = s.indexOfFirst(::isArabicLetter)
         if (lead > 0) find(s.substring(lead), depth + 1)?.let { return around(digits(s.substring(0, lead)) + it) }
         for (mark in JOINTS) if (mark in s) {
             val parts = s.split(mark)
             val said = parts.map { find(it, depth + 1) }
             // Beside a dot or on its own line each part stands alone. After a comma it may be in the middle of a tafsir, so all must be known.
-            if (if (mark in SOFT) said.all { it != null } else said.any { it != null }) return around(parts.indices.joinToString(mark) { said[it] ?: parts[it] })
+            if (if (mark in SOFT) said.all { it != null } else said.any { it != null }) return around(parts.indices.joinToString(mark) { said[it] ?: parts[it].also(::missing) })
         }
         return words(s)?.let(::around)
     }
@@ -146,9 +153,11 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
                 surah != null -> place.replace(inner, surah)
                 else -> find(place, depth + 1) ?: when {
                     '﴿' in p.parts[i] -> place
+                    // "{} و{}" or "{} من {}" fits nearly everything, so nothing in it may stay Arabic, unless it is a name.
+                    p.weight <= WEAK && NAMED.none { it in p.parts[i] } -> return null
                     // A short sentence fits too much. It is only believed when everything in it is known, or is a name.
                     p.weight < SURE && (place.length > NAME || vowelled(place)) -> return null
-                    else -> place
+                    else -> place.also(::missing)
                 }
             }
         }
@@ -178,10 +187,12 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
 
     companion object {
         private const val SURE = 14
+        private const val WEAK = 5
+        private val NAMED = listOf("بصوت", "ختمة", "الشيخ")
         private const val NAME = 34
         private val JOINTS = listOf("\n", " • ", " — ", ": ", " - ", "، ")
         private val SOFT = setOf(": ", " - ", "، ")
-        private val TIME = Regex("([٠-٩0-9]{1,2}:[٠-٩0-9]{2}) ?([صم])")
+        private val TIME = Regex("([٠-٩0-9]{1,2}:[٠-٩0-9]{2}) ?([صم])(?![\u0621-\u064A])")
 
         internal fun isArabicLetter(c: Char) = c in '\u0621'..'\u064A' || c in '\u0671'..'\u06D3'
 
