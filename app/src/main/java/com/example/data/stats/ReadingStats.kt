@@ -35,7 +35,7 @@ class ReadingStats private constructor(private val context: Context) {
     val snapshot: StateFlow<StatsSnapshot> = _snapshot.asStateFlow()
 
     fun recordPage(page: Int) {
-        if (page !in 1..604) return
+        if (page !in 1..604 || com.example.check.PhoneCheck.running) return
         com.example.teacher.TeacherStore.get(context).active()
         val key = "pages|${dayKey(0)}"
         val set = prefs.getStringSet(key, emptySet()).orEmpty()

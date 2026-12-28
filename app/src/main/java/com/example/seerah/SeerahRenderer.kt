@@ -77,6 +77,7 @@ class SeerahRenderer(private val context: Context) : GLSurfaceView.Renderer {
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) { width = w; height = h; frames = 0 }
 
     override fun onDrawFrame(gl: GL10?) {
+        com.example.check.SceneBeat.drawn()
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glDepthMask(true)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)

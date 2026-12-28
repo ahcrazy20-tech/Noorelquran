@@ -27,6 +27,7 @@ class KhatmahTracker private constructor(context: Context) {
 
     /** Adds [ms] of reading time on [page] and returns the total (reset every day). */
     @Synchronized fun addDwell(page: Int, ms: Long, now: Long = System.currentTimeMillis()): Long {
+        if (com.example.check.PhoneCheck.running) return 0L
         val day = epochDayOf(now)
         if (day != dwellDay) { dwell.clear(); dwellDay = day }
         val total = (dwell[page] ?: 0L) + ms
@@ -40,6 +41,7 @@ class KhatmahTracker private constructor(context: Context) {
      * one on pages with more than 10 ayat.
      */
     @Synchronized fun markHeard(v: QuranVerse, pageVerses: List<QuranVerse>): Boolean {
+        if (com.example.check.PhoneCheck.running) return false
         val set = heard.getOrPut(v.page) { HashSet() }
         set += v.globalNumber
         val ids = pageVerses.map { it.globalNumber }.toSet()

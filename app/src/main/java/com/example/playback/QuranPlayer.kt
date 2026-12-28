@@ -163,7 +163,7 @@ class QuranPlayer private constructor(private val appContext: Context) {
         val since = (now - countedAt).coerceIn(0L, 2_000L)
         countedAt = now
         val here = _nowPlaying.value ?: return
-        if (_isPlaying.value && _stream.value == null) listening.heard(here.surah, reciterId, since)
+        if (_isPlaying.value && _stream.value == null && !com.example.check.PhoneCheck.running) listening.heard(here.surah, reciterId, since)
     }
 
     private fun tick() {

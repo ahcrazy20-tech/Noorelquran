@@ -135,6 +135,7 @@ class StoryRenderer(context: Context) : GLSurfaceView.Renderer {
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) { width = w; height = h; frames = 0 }
 
     override fun onDrawFrame(gl: GL10?) {
+        com.example.check.SceneBeat.drawn()
         val now = SystemClock.uptimeMillis()
         val dt = (now - last).coerceIn(0L, 500L) / 1000f
         last = now

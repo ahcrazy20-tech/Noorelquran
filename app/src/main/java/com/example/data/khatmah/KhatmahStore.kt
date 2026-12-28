@@ -147,6 +147,7 @@ class KhatmahStore private constructor(context: Context) {
 
     /** Remembers the exact ayah reached in every active khatmah of [kind] (for "continue where I stopped"). */
     fun setResume(kind: KhatmahKind, surah: Int, ayah: Int, now: Long = System.currentTimeMillis()) {
+        if (com.example.check.PhoneCheck.running) return
         var changed = false
         val next = _all.value.map { k ->
             if (k.kind != kind || k.isFinished || (k.resumeSurah == surah && k.resumeAyah == ayah)) k

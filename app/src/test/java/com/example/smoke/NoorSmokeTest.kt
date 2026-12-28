@@ -107,7 +107,7 @@ class NoorSmokeTest {
             openFromHub(key)
         }
         // v7.0 pages.
-        listOf("sky", "routines", "stories", "hajj", "privacy").forEach { key ->
+        listOf("sky", "routines", "stories", "hajj", "privacy", "phonecheck").forEach { key ->
             openFromHub(key)
         }
         // The seerah journey can be read stop by stop even where it cannot be drawn.

@@ -3396,3 +3396,46 @@ Amiri و Amiri Quran و Cairo برخصة SIL Open Font License	Amiri, Amiri Qura
 وقت السماع بدأ يتحسب مع أول نسخة فيها الفيلم، فاللي سمعته قبلها مش محسوب.	Listening time is counted since the first version with this film, so what you heard before it is not included.
 طولي (حالات وريلز)	Portrait (statuses and reels)
 عرضي (يوتيوب)	Landscape (YouTube)
+افحص موبايلي	Check my phone
+يقيس التقطيع والسخونة والبطارية ويطلّع تقرير	Measures stutter, heat and battery, and gives a report
+البرنامج هيفتح صفحاته لوحده ويحرّكها، ويقيس التقطيع والسخونة والبطارية على موبايلك انت. بياخد حوالي ١٠ دقايق.	The app opens and moves its own pages, and measures stutter, heat and battery on your phone. It takes about 10 minutes.
+سيب الموبايل على الترابيزة ومتلمسهوش. هتسمع تلاوة في نص الفحص، ده طبيعي.	Leave the phone on the table and do not touch it. You will hear recitation during the check; that is normal.
+مش هيتحسب عليك ورد ولا ختمة، ومكانك في المصحف هيفضل زي ما هو.	None of it counts as your reading or khatmah, and your place in the mushaf stays as it is.
+شيل الشاحن الأول، عشان نقدر نقيس البطارية.	Unplug the charger first, so that the battery can be measured.
+ابدأ الفحص	Start the check
+وقّف الفحص	Stop the check
+بفحص موبايلك • {} من {}	Checking your phone • {} of {}
+نتيجة الفحص	Result of the check
+البرنامج اتقفل في نص الفحص. التقرير فيه الصفحة اللي قفل عندها، ابعته زي ما هو.	The app closed during the check. The report names the page where it closed; send it as it is.
+الموبايل سخن جامد فوقّفت الفحص. اللي اتقاس موجود في التقرير.	The phone became too hot, so the check stopped. What was measured is in the report.
+الفحص وقف قبل ما يخلص. اللي اتقاس موجود في التقرير.	The check stopped before its end. What was measured is in the report.
+الحركة	Movement
+سلسة	Smooth
+فيها تقطيع بسيط	Stutters a little
+بتقطّع	Stutters
+الحرارة	Heat
+من {} لـ {} درجة	From {} to {} degrees
+الموبايل مقالش	The phone did not say
+البطارية مع التلاوة	Battery while reciting
+حوالي {}٪ في الساعة	About {}% an hour
+متقاستش، كان على الشاحن	Not measured, it was charging
+انسخ التقرير	Copy the report
+اتنسخ، الصقه في المحادثة	Copied, paste it in the chat
+التقرير أرقام عن الموبايل والبرنامج بس، ومفيهوش حاجة من بياناتك. ومبيتبعتش غير لما تبعته انت.	The report is only numbers about the phone and the app, with nothing of your data. It is sent only when you send it.
+مفيش صفحة فيها مشكلة واضحة.	No page has a clear problem.
+اللي محتاج تصليح	What needs fixing
+وريني الباقي	Show the rest
+الشاشة وهي ساكنة	The screen at rest
+المصحف وانت بتقلّب	The mushaf while turning pages
+المصحف مع الشيخ	The mushaf with the sheikh
+قصص القرآن فيديو	Stories of the Quran as films
+بتقف {} مللي ثانية وهي بتفتح	Stops for {} milliseconds while opening
+بترسم {} صورة في الثانية بدل {}	Draws {} pictures a second instead of {}
+بتجهز في {} ثانية	Takes {} seconds to get ready
+{}٪ من الحركة بتتأخر	{}% of its movement is late
+وقفت {} مرات وهي بتتحرك	Stopped {} times while moving
+بترسم {} صورة في الثانية وهي ساكنة	Draws {} pictures a second at rest
+بتسحب {} مللي أمبير فوق الشاشة	Takes {} milliamperes above the screen itself
+سخّنت الموبايل {} درجة	Warmed the phone by {} degrees
+التلاوة مشتغلتش، غالباً من النت	The recitation did not play, probably because of the internet
+ملحقتش تتقاس	Not measured in time

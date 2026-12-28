@@ -51,10 +51,12 @@ class EnglishSmokeTest {
         listOf("nav_mushaf", "nav_tarteel_khatmah", "nav_ai_companion", "nav_prayer_adhkar", "nav_today").forEach { compose.onNodeWithTag(it).performClick(); compose.waitForIdle() }
         compose.onNodeWithTag("open_settings").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("nav_back").performClick(); compose.waitForIdle()
-        for (key in listOf("language", "salah", "qiyam", "appointments", "hifzplan", "reciters", "sky", "routines", "stories", "hajj", "umrah", "teacher", "hisn", "kids", "home", "ramadan", "zakat", "myfilm")) {
+        for (key in listOf("language", "salah", "qiyam", "appointments", "hifzplan", "reciters", "sky", "routines", "stories", "hajj", "umrah", "teacher", "hisn", "kids", "home", "ramadan", "zakat", "myfilm", "phonecheck")) {
             compose.onNodeWithTag("open_more").performClick(); compose.waitForIdle()
             compose.waitUntil(20_000) { compose.onAllNodesWithTag("snackbar").fetchSemanticsNodes().isEmpty() }
             assertTrue(key, Hub.items.any { it.key == key })
+            // The features page may still be on its way in after the last page's work: a person waits for it too.
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("menu_$key").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("menu_$key").performScrollTo().performClick(); compose.waitForIdle()
         }
         compose.onNodeWithTag("nav_today").performClick(); compose.waitForIdle()
