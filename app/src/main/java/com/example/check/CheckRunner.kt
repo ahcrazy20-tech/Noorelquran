@@ -6,7 +6,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.Window
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -57,6 +56,7 @@ internal class CheckRunner(private val activity: Activity, private val check: Ph
 
     /** Also when it was stopped in the middle. */
     fun close() {
+        lift()
         if (record.end == null) finish(CheckRecord.End.STOPPED)
         meter.close()
     }
@@ -150,30 +150,28 @@ internal class CheckRunner(private val activity: Activity, private val check: Ph
      * [tap] false ends it as a cancelled touch, so that a scene that hears taps hears none.
      */
     private suspend fun swipe(x0: Float, y0: Float, x1: Float, y1: Float, ms: Long, tap: Boolean = true) {
-        val window = activity.window
         val down = SystemClock.uptimeMillis()
-        send(window, MotionEvent.ACTION_DOWN, down, down, x0, y0)
-        var x = x0; var y = y0
-        try {
-            while (true) {
-                withFrameNanos { }
-                val now = SystemClock.uptimeMillis()
-                val t = ((now - down) / ms.toFloat()).coerceAtMost(1f)
-                x = x0 + (x1 - x0) * t; y = y0 + (y1 - y0) * t
-                send(window, MotionEvent.ACTION_MOVE, down, now, x, y)
-                if (t >= 1f) break
-            }
-            send(window, if (tap) MotionEvent.ACTION_UP else MotionEvent.ACTION_CANCEL, down, SystemClock.uptimeMillis(), x, y)
-        } catch (e: Throwable) {
-            send(window, MotionEvent.ACTION_CANCEL, down, SystemClock.uptimeMillis(), x, y) // Stopped in the middle: never leave a finger behind.
-            throw e
+        touch(MotionEvent.ACTION_DOWN, down, x0, y0)
+        var t = 0f
+        while (t < 1f) {
+            withFrameNanos { }
+            t = ((SystemClock.uptimeMillis() - down) / ms.toFloat()).coerceAtMost(1f)
+            touch(MotionEvent.ACTION_MOVE, down, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)
         }
+        touch(if (tap) MotionEvent.ACTION_UP else MotionEvent.ACTION_CANCEL, down, x1, y1)
     }
 
-    private fun send(window: Window, action: Int, down: Long, at: Long, x: Float, y: Float) {
-        val e = MotionEvent.obtain(down, at, action, x, y, 0)
+    /** When the finger that is on the glass now came down; 0 is no finger. */
+    private var held = 0L
+
+    /** The check may be stopped in the middle of a move: never leave a finger behind. */
+    private fun lift() { if (held != 0L) touch(MotionEvent.ACTION_CANCEL, held, 0f, 0f) }
+
+    private fun touch(action: Int, down: Long, x: Float, y: Float) {
+        held = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) 0L else down
+        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
         e.source = InputDevice.SOURCE_TOUCHSCREEN
-        window.superDispatchTouchEvent(e)
+        activity.window.superDispatchTouchEvent(e)
         e.recycle()
     }
 

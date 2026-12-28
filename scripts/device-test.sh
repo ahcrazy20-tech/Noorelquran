@@ -302,7 +302,7 @@ S=$(adb shell cat /data/data/$PKG/shared_prefs/noor_stats.xml | md5sum)
 # The whole of it once; in the long run a few pages of each kind.
 ASK=phonecheck:go; [ "$ONLY" = check ] || ASK=phonecheck:go,still,hub,MUSHAF,seerah
 adb logcat -c; adb shell am start -W -n $PKG/com.example.MainActivity --es open_tab "$ASK" | grep Error
-sleep 12; shot i1_strip; for i in $(seq 1 180); do adb logcat -d -s PhoneCheck:* | grep -q "The check ended" && break; [ $i = 25 ] && shot i2_strip; sleep 5; done
+sleep 12; shot i1_strip; for i in $(seq 1 180); do adb logcat -d -s PhoneCheck:* | grep -q "The check ended" && break; adb shell pidof $PKG >/dev/null || break; [ $i = 25 ] && shot i2_strip; sleep 5; done
 adb logcat -d -s PhoneCheck:* | cut -c1-420
 adb logcat -d -s PhoneCheck:* | grep -q "The check ended: DONE" || { echo "::error::the check did not finish"; FAIL=1; }
 sleep 3; shot i3_report; alive check
