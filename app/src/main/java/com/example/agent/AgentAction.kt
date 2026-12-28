@@ -106,7 +106,7 @@ object AgentTools {
     val PAGES = linkedMapOf(
         "TODAY" to "صفحة اليوم", "MUSHAF" to "المصحف", "PRAYER_ADHKAR" to "الصلاة والأذكار", "ramadan" to "رمضان", "salah" to "سجل الصلاة",
         "qiyam" to "قيام الليل", "appointments" to "مواعيد السور", "khatmat" to "ختماتي", "hifzplan" to "خطة الحفظ", "review" to "المراجعة الذكية",
-        "mutashabihat" to "المتشابهات", "reciters" to "القراء والتحميل", "audio" to "الإذاعات", "mosque" to "مجلس النور (المسجد ثلاثي الأبعاد)", "haram" to "في رحاب الحرم (طواف وسعي ثلاثي الأبعاد للتدريب على العمرة)", "cinema" to "الوضع السينمائي", "studio" to "استوديو الفيديو",
+        "mutashabihat" to "المتشابهات", "reciters" to "القراء والتحميل", "audio" to "الإذاعات", "mosque" to "مجلس النور (المسجد ثلاثي الأبعاد)", "haram" to "في رحاب الحرم (طواف وسعي ثلاثي الأبعاد للتدريب على العمرة)", "cinema" to "الوضع السينمائي", "studio" to "استوديو الفيديو", "myfilm" to "فيلم رحلتي مع القرآن",
         "arqibla" to "القبلة بالكاميرا", "zakat" to "حاسبة الزكاة", "stats" to "إنجازاتي", "backup" to "النسخ الاحتياطي", "settings" to "الإعدادات", "shazam" to "ما هذه الآية؟",
         "hisn" to "حصن المسلم والأذكار", "umrah" to "رفيق العمرة", "kids" to "ركن الأطفال", "search" to "البحث", "home" to "ترتيب صفحة اليوم",
         "sky" to "سماء الصلاة", "routines" to "روتيني", "stories" to "قصص القرآن", "hajj" to "رفيق الحج", "language" to "اللغة", "teacher" to "معلّمي (درس اليوم)", "seerah" to "رحلة السيرة (طريق الهجرة والمسجد النبوي بالأبعاد الثلاثية)", "privacy" to "الخصوصية والمصادر والرخص"

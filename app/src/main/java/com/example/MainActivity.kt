@@ -81,7 +81,7 @@ private val OVERLAYS = setOf(
     "audio", "tadabbur", "journal", "books", "riwayat", "backup",
     "mutashabihat", "shazam", "review", "compare", "galaxy", "a11y",
     "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments",
-    "studio", "ramadan", "zakat", "arqibla",
+    "studio", "myfilm", "ramadan", "zakat", "arqibla",
     "umrah", "kids", "search", "home", "hisn",
     "sky", "routines", "stories", "hajj", "teacher", "language", "privacy"
 )
@@ -113,6 +113,7 @@ private val OVERLAY_TITLES = mapOf(
     "qiyam" to "قيام الليل",
     "appointments" to "مواعيد السور",
     "studio" to "استوديو الفيديو",
+    "myfilm" to "رحلتي مع القرآن",
     "ramadan" to "رمضان",
     "zakat" to "حاسبة الزكاة",
     "arqibla" to "القبلة بالكاميرا",
@@ -566,6 +567,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 "qiyam" -> com.example.ui.daily.QiyamScreen(viewModel, onOpen = ::go)
                 "appointments" -> com.example.ui.daily.AppointmentsScreen(viewModel, onOpen = ::go)
                 "studio" -> com.example.ui.studio.StudioScreen(studio)
+                "myfilm" -> com.example.ui.journey.JourneyFilmScreen()
                 "ramadan" -> com.example.ui.ramadan.RamadanScreen(viewModel, onOpen = ::go)
                 "hisn" -> com.example.ui.library.HisnScreen(viewModel)
                 "umrah" -> com.example.ui.umrah.UmrahScreen(onOpen = ::go)
@@ -579,7 +581,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 "zakat" -> com.example.ui.ramadan.ZakatScreen()
                 "arqibla" -> com.example.ui.ramadan.QiblaCameraScreen(viewModel)
                 "settings" -> SettingsScreen(viewModel = viewModel)
-                "stats" -> com.example.ui.screens.StatsScreen(viewModel = viewModel)
+                "stats" -> com.example.ui.screens.StatsScreen(viewModel = viewModel, onFilm = { go("myfilm") })
                 "journey" -> com.example.ui.screens.SurahJourneyScreen(viewModel, onOpenMushaf = { go(NoorDestination.MUSHAF.name) })
                 "camera" -> com.example.ui.screens.CameraMushafScreen(viewModel, onOpenMushaf = { go(NoorDestination.MUSHAF.name) })
                 "khatmat" -> com.example.ui.screens.KhatmatScreen(viewModel, onOpenMushaf = { go(NoorDestination.MUSHAF.name) })

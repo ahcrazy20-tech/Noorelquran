@@ -189,7 +189,7 @@ private fun SceneTile(scene: Scene, selected: Boolean, palette: NoorPalette, onC
 }
 
 @Composable
-private fun Player(file: File, modifier: Modifier) {
+internal fun Player(file: File, modifier: Modifier) {
     AndroidView(
         factory = { ctx -> VideoView(ctx).apply { setOnPreparedListener { it.isLooping = true; start() } } },
         update = { v -> if (v.tag != file.path) { v.tag = file.path; v.setVideoPath(file.path) } },
@@ -198,7 +198,7 @@ private fun Player(file: File, modifier: Modifier) {
     )
 }
 
-private fun shareVideo(context: android.content.Context, file: File) {
+internal fun shareVideo(context: android.content.Context, file: File) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "video/mp4"

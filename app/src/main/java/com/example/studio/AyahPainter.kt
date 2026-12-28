@@ -26,7 +26,7 @@ data class Caption(val title: String = "", val subtitle: String = "")
  * Writes the ayat over a scene, lighting each word as it is recited. The words are drawn into a
  * bitmap that is redrawn only when their colours change: the soft shadow is the slow part.
  */
-class AyahPainter(context: Context, private val w: Int, private val h: Int, private val highlight: Boolean = true, /** A soft shade behind the words, for bright films. */ private val shade: Boolean = false) {
+class AyahPainter(context: Context, private val w: Int, private val h: Int, private val highlight: Boolean = true, /** A soft shade behind the words, for bright films. */ private val shade: Boolean = false, /** Smaller and near the bottom, where something else has the middle. */ private val low: Boolean = false) {
 
     private fun font(context: Context, id: Int, or: Typeface): Typeface = runCatching { ResourcesCompat.getFont(context, id) }.getOrNull() ?: or
     private val quran = font(context, R.font.uthmanic_hafs, Typeface.SERIF)
@@ -35,7 +35,8 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
 
     private val u = min(w, h) / 1080f
     private val textWidth = (w * if (w > h) 0.78f else 0.84f).toInt()
-    private val maxHeight = h * if (w > h) 0.52f else 0.5f
+    private val maxHeight = h * if (low) 0.19f else if (w > h) 0.52f else 0.5f
+    private val middle = h * if (!low) 0.47f else if (w > h) 0.75f else 0.765f
     private val margin = (46 * u).toInt()
 
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = quran; setShadowLayer(16 * u, 0f, 3 * u, 0xE6000000.toInt()) }
@@ -67,13 +68,13 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
         blit.alpha = (255 * fade.coerceIn(0f, 1f)).toInt()
         val b = layer ?: return
         val x = (w - b.width) / 2f
-        val top = h * 0.47f - layerHeight / 2f
+        val top = middle - layerHeight / 2f
         if (shade) {
             // It stretches slowly with the length of the ayah and never blinks between two of them.
             val half = layerHeight / 2f + 150 * u
             shadeHalf = if (shadeHalf == 0f) half else shadeHalf + (half - shadeHalf) * 0.08f
-            veil.shader = android.graphics.LinearGradient(0f, h * 0.47f - shadeHalf, 0f, h * 0.47f + shadeHalf + 60 * u, intArrayOf(0, 0x54000000, 0x54000000, 0), floatArrayOf(0f, 0.3f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
-            c.drawRect(0f, h * 0.47f - shadeHalf, w.toFloat(), h * 0.47f + shadeHalf + 60 * u, veil)
+            veil.shader = android.graphics.LinearGradient(0f, middle - shadeHalf, 0f, middle + shadeHalf + 60 * u, intArrayOf(0, 0x54000000, 0x54000000, 0), floatArrayOf(0f, 0.3f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, middle - shadeHalf, w.toFloat(), middle + shadeHalf + 60 * u, veil)
         }
         c.save()
         c.clipRect(0f, top, w.toFloat(), top + layerHeight)
@@ -136,7 +137,7 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
     /** The largest size at which the slide fits. */
     private fun fit(slide: Slide): Float {
         val text = slide.words.joinToString(" ") { it.text }
-        var size = 92 * u
+        var size = (if (low) 62 else 92) * u
         while (size > 34 * u) {
             ink.textSize = size
             if (layout(text).height <= maxHeight) break
@@ -187,7 +188,7 @@ class AyahPainter(context: Context, private val w: Int, private val h: Int, priv
             small.textSize = 36 * u
             small.color = 0xFFF1EBD8.toInt()
             small.alpha = 215
-            c.drawText(caption.subtitle, w / 2f, h * if (w > h) 0.92f else if (h > w) 0.785f else 0.86f, small)
+            c.drawText(caption.subtitle, w / 2f, h * if (low) 0.95f else if (w > h) 0.92f else if (h > w) 0.785f else 0.86f, small)
         }
     }
 

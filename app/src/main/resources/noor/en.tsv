@@ -3219,7 +3219,7 @@ Qwen 3 (1.7B) • أقوى في العربي	Qwen 3 (1.7B) • stronger in Arabi
 الخصوصية والمصادر والرخص	Privacy, sources and licences
 نور المرتل مجاني، ومن غير حساب ولا إعلانات ولا تتبّع. بياناتك محفوظة على موبايلك، ومفيش عندنا خادم بيجمعها.	Noor Al-Murattil is free, with no account, no ads and no tracking. Your data stays on your phone, and we have no server that collects it.
 اللي بيتحفظ على موبايلك	What is kept on your phone
-إعداداتك ومدينتك وعلاماتك، وسجل الختمة والحفظ والصلاة والصيام والأذكار، والتلاوات والكتب اللي بتنزّلها، ومفتاح الذكاء الاصطناعي لو ضفته.	Your settings, city and bookmarks, the records of khatmah, hifz, prayer, fasting and adhkar, the recitations and books you download, and your AI key if you add one.
+إعداداتك ومدينتك وعلاماتك، وسجل الختمة والسماع والحفظ والصلاة والصيام والأذكار، والتلاوات والكتب اللي بتنزّلها، ومفتاح الذكاء الاصطناعي لو ضفته.	Your settings, city and bookmarks, the records of khatmah, listening, hifz, prayer, fasting and adhkar, the recitations and books you download, and your AI key if you add one.
 الموقع	Location
 لو سمحت بيه، المواقيت والقبلة بيتحسبوا على موبايلك. الإحداثيات بتتبعت لخدمة العناوين في أندرويد عشان نعرف اسم مدينتك. وتقدر تختار المدينة بإيدك بدل كده.	If you allow it, prayer times and qibla are worked out on your phone. The coordinates are sent to Android's address service to find the name of your city. You can choose the city by hand instead.
 الميكروفون	Microphone
@@ -3345,3 +3345,52 @@ Amiri و Amiri Quran و Cairo برخصة SIL Open Font License	Amiri, Amiri Qura
 خلّي الشمس في ضهرك، تبقى مستقبل القبلة.	Keep the sun behind you, and you face the qibla.
 خلّي القمر في ضهرك، تبقى مستقبل القبلة.	Keep the moon behind you, and you face the qibla.
 من غير انقطاع	Without a break
+رحلتي مع القرآن	My journey with the Quran
+فيلم رحلتي مع القرآن	The film of my journey with the Quran
+فيلم من قرايتك وسماعك وحفظك، بصوت قارئك	A film of your reading, listening and hifz, in your reciter's voice
+🌠 شوف رحلتك في فيلم	🌠 See your journey as a film
+بدأت يوم {}	It began on {}
+في آخر سنة	In the last year
+في آخر ٣٠ يوم	In the last 30 days
+من أول يوم	From the first day
+آخر سنة	The last year
+آخر ٣٠ يوم	The last 30 days
+مرّيت على	You went through
+من ٦٠٤ صفحة في المصحف	of the 604 pages of the mushaf
+المصحف كله، والحمد لله	The whole mushaf, praise be to Allah
+كنت مع القرآن	You were with the Quran on
+أيام	days
+وأطول مدة من غير انقطاع: {}	and the longest without a break: {}
+سمعت	You listened for
+ساعات	hours
+{} ساعات	{} hours
+دقايق	minutes
+وأكترهم بصوت {}	mostly by {}
+في ختمة الاستماع	in your listening khatmah
+وحفظت	You know by heart
+ثبّتها الله في قلبك	May Allah keep them firm in your heart
+وختمت المصحف	You completed the mushaf
+تقبّل الله منك	May Allah accept it from you
+وأكتر سورة عشت معاها	The surah you lived with most
+كنت معاها {}	With it on {}
+وسمعتها {}	and you listened to it for {}
+والرحلة لسه مكمّلة	And the journey goes on
+اللهم اجعل القرآن ربيع قلوبنا	O Allah, make the Quran the spring of our hearts
+الفيلم مستني أول صفحة	The film is waiting for the first page
+اقرا صفحة من المصحف أو اسمع سورة، وارجع هنا تلاقي رحلتك ابتدت.	Read a page of the mushaf or listen to a surah, then come back: your journey has begun.
+مفيش حاجة متسجّلة في المدة دي. جرّب «من أول يوم».	Nothing was logged in this time. Try "From the first day".
+بجمع رحلتك…	Gathering your journey…
+بجهّز التلاوة… {}٪	Preparing the recitation… {}%
+بجيب صوت الشيخ… {}٪	Getting the sheikh's audio… {}%
+برسم الفيلم… {}٪	Drawing the film… {}%
+فيلمك جاهز 🎉	Your film is ready 🎉
+فيلم تاني	Another film
+احفظ الفيلم بالصوت • {}	Save the film with sound • {}
+المعاينة من غير صوت. صوت الشيخ بيتركّب والفيلم بيتحفظ.	The preview is silent. The sheikh's voice is added while the film is saved.
+محتاج إنترنت مرة واحدة عشان أجيب صوت القارئ وتوقيته.	Needs the internet once, for the reciter's voice and its timings.
+الرحلة	The journey
+سورة النهاية	The surah at the end
+السور اللي عشت معاها أيام أكتر	The surahs you spent the most days with
+🔒 بياناتك على موبايلك	🔒 Your data stays on your phone
+الأرقام من سجل قرايتك وسماعك وحفظك، والفيلم بيتعمل هنا على الموبايل. محدش بيشوفه إلا لو انت بعته.	The numbers come from the log of your reading, listening and hifz, and the film is made here on the phone. Nobody sees it unless you send it.
+وقت السماع بدأ يتحسب مع أول نسخة فيها الفيلم، فاللي سمعته قبلها مش محسوب.	Listening time is counted since the first version with this film, so what you heard before it is not included.

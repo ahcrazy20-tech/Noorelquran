@@ -151,7 +151,7 @@ class NoorSmokeTest {
         compose.onNodeWithTag("nav_today").performClick()
         compose.waitForIdle()
         // v5.0 pages (the camera qibla is skipped like the camera mushaf).
-        listOf("ramadan", "zakat", "studio").forEach { key ->
+        listOf("ramadan", "zakat", "studio", "myfilm").forEach { key ->
             openFromHub(key)
         }
         // v9.2: the call with Noor explains what it needs while there is no key.

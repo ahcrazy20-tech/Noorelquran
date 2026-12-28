@@ -23,15 +23,49 @@ class EncodedAudio(val format: MediaFormat, val samples: List<Sample>) {
     class Sample(val bytes: ByteArray, val timeUs: Long, val flags: Int)
 }
 
-/** Turns a stretch of MP3 into AAC, cut to the sample, with soft edges. */
+/** One stretch of the sound of a video. */
+sealed interface SoundPiece {
+    class Silence(val ms: Long) : SoundPiece
+    /** [fromUs]‥[toUs] of the recording that [part] was cut from. */
+    class Recited(val part: Mp3Part, val fromUs: Double, val toUs: Double) : SoundPiece
+}
+
+/** Turns stretches of MP3 into AAC, cut to the sample, with soft edges. */
 object AudioTranscoder {
 
     /** Keeps [fromUs]‥[toUs] of the recording that [part] was cut from. */
-    fun toAac(part: Mp3Part, fromUs: Double, toUs: Double, work: File, checkActive: () -> Unit): EncodedAudio {
+    fun toAac(part: Mp3Part, fromUs: Double, toUs: Double, work: File, checkActive: () -> Unit): EncodedAudio =
+        toAac(listOf(SoundPiece.Recited(part, fromUs, toUs)), work, checkActive)
+
+    /** Joins [pieces] into one sound. The first recording decides its rate and channels; the others are brought to them. */
+    fun toAac(pieces: List<SoundPiece>, work: File, checkActive: () -> Unit): EncodedAudio {
+        var encoder: Aac? = null
+        var quietMs = 0L
+        try {
+            pieces.forEach { piece ->
+                when (piece) {
+                    is SoundPiece.Silence -> encoder?.silence(piece.ms, checkActive) ?: run { quietMs += piece.ms }
+                    is SoundPiece.Recited -> {
+                        var fit: Fit? = null
+                        decode(piece, work, checkActive) { pcm, rate, channels ->
+                            // Old low-rate recordings are brought up to 44.1 kHz.
+                            val enc = encoder ?: Aac(if (rate < 44_100) 44_100 else rate, channels).also { encoder = it; it.silence(quietMs, checkActive) }
+                            enc.write((fit ?: Fit(rate, channels, enc.rate, enc.channels).also { fit = it }).of(pcm))
+                        }
+                    }
+                }
+            }
+            return encoder?.finish() ?: error("ملف التلاوة فاضي")
+        } finally {
+            encoder?.release()
+        }
+    }
+
+    private fun decode(piece: SoundPiece.Recited, work: File, checkActive: () -> Unit, sink: (ShortArray, rate: Int, channels: Int) -> Unit) {
+        val part = piece.part
         work.writeBytes(part.bytes)
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
-        var encoder: Aac? = null
         try {
             extractor.setDataSource(work.absolutePath)
             val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") }
@@ -64,12 +98,11 @@ object AudioTranscoder {
                     if (info.size > 0) {
                         val pcm = dec.getOutputBuffer(o)!!.apply { position(info.offset); limit(info.offset + info.size) }.order(ByteOrder.nativeOrder()).asShortBuffer()
                         val frames = pcm.remaining() / channels
-                        val first = ((fromUs - part.firstFrameUs) * rate / 1e6).toLong().coerceAtLeast(0)
-                        val last = ((toUs - part.firstFrameUs) * rate / 1e6).toLong()
+                        val first = ((piece.fromUs - part.firstFrameUs) * rate / 1e6).toLong().coerceAtLeast(0)
+                        val last = ((piece.toUs - part.firstFrameUs) * rate / 1e6).toLong()
                         val a = (first - frame).coerceIn(0, frames.toLong()).toInt()
                         val b = (last - frame).coerceIn(0, frames.toLong()).toInt()
                         if (b > a) {
-                            val enc = encoder ?: Aac(rate, channels).also { encoder = it }
                             val out = ShortArray((b - a) * channels)
                             val fadeIn = rate * FADE_IN_MS / 1000f
                             val fadeOut = rate * FADE_OUT_MS / 1000f
@@ -78,7 +111,7 @@ object AudioTranscoder {
                                 val gain = min(1f, min((at - first) / fadeIn, (last - at) / fadeOut))
                                 for (ch in 0 until channels) out[(f - a) * channels + ch] = (pcm.get(f * channels + ch) * gain).toInt().toShort()
                             }
-                            enc.write(out)
+                            sink(out, rate, channels)
                         }
                         frame += frames
                     }
@@ -86,18 +119,51 @@ object AudioTranscoder {
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
             }
-            return encoder?.finish() ?: error("ملف التلاوة فاضي")
         } finally {
             runCatching { decoder?.stop() }; decoder?.release()
-            encoder?.release()
             extractor.release()
             work.delete()
         }
     }
 
-    /** An AAC encoder fed with 16-bit samples. Old low-rate recordings are brought up to 44.1 kHz. */
-    private class Aac(private val sourceRate: Int, private val channels: Int) {
-        private val rate = if (sourceRate < 44_100) 44_100 else sourceRate
+    /** Brings blocks of one recording to another rate and number of channels, without a seam between them. */
+    internal class Fit(private val fromRate: Int, private val fromChannels: Int, private val rate: Int, private val channels: Int) {
+        /** Position in the source of the next output sample, and the last source frame of the block before. */
+        private var phase = 0.0
+        private var tail: ShortArray? = null
+
+        fun of(pcm: ShortArray): ShortArray {
+            val same = if (fromChannels == channels) pcm else ShortArray(pcm.size / fromChannels * channels) { i ->
+                val f = i / channels
+                if (channels == 1) ((0 until fromChannels).sumOf { pcm[f * fromChannels + it].toInt() } / fromChannels).toShort()
+                else pcm[f * fromChannels + min(i % channels, fromChannels - 1)]
+            }
+            if (fromRate == rate || same.isEmpty()) return same
+            val before = tail
+            val src = if (before == null) same else before + same
+            val frames = src.size / channels
+            val step = fromRate / rate.toDouble()
+            val out = ShortArray(((frames / step).toInt() + 2) * channels)
+            var n = 0
+            var p = phase
+            while (p < frames - 1) {
+                val k = p.toInt()
+                val f = p - k
+                for (ch in 0 until channels) {
+                    val a = src[k * channels + ch]
+                    val b = src[(k + 1) * channels + ch]
+                    out[n++] = (a + (b - a) * f).toInt().toShort()
+                }
+                p += step
+            }
+            phase = p - (frames - 1)
+            tail = src.copyOfRange((frames - 1) * channels, frames * channels)
+            return out.copyOf(n)
+        }
+    }
+
+    /** An AAC encoder fed with 16-bit samples. */
+    private class Aac(val rate: Int, val channels: Int) {
         private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
             configure(
                 MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels).apply {
@@ -112,12 +178,18 @@ object AudioTranscoder {
         private val samples = ArrayList<EncodedAudio.Sample>()
         private var written = 0L
         private var format: MediaFormat? = null
-        /** Position in the source of the next output sample, and the last source frame of the block before. */
-        private var phase = 0.0
-        private var tail: ShortArray? = null
 
-        fun write(pcm: ShortArray) {
-            val data = if (rate == sourceRate) pcm else resample(pcm)
+        fun silence(ms: Long, checkActive: () -> Unit) {
+            var left = ms * rate / 1000
+            while (left > 0) {
+                checkActive()
+                val n = min(left, 8192L).toInt()
+                write(ShortArray(n * channels))
+                left -= n
+            }
+        }
+
+        fun write(data: ShortArray) {
             var at = 0
             while (at < data.size) {
                 val i = codec.dequeueInputBuffer(WAIT_US)
@@ -131,28 +203,6 @@ object AudioTranscoder {
                 }
                 drain(false)
             }
-        }
-
-        private fun resample(pcm: ShortArray): ShortArray {
-            val before = tail
-            val src = if (before == null) pcm else before + pcm
-            val frames = src.size / channels
-            val step = sourceRate / rate.toDouble()
-            val out = ArrayList<Short>((frames / step).toInt() * channels + 8)
-            var p = phase
-            while (p < frames - 1) {
-                val k = p.toInt()
-                val f = p - k
-                for (ch in 0 until channels) {
-                    val a = src[k * channels + ch]
-                    val b = src[(k + 1) * channels + ch]
-                    out += (a + (b - a) * f).toInt().toShort()
-                }
-                p += step
-            }
-            phase = p - (frames - 1)
-            tail = src.copyOfRange((frames - 1) * channels, frames * channels)
-            return out.toShortArray()
         }
 
         fun finish(): EncodedAudio {

@@ -1,12 +1,10 @@
 package com.example.studio
 
 import android.app.Application
-import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -153,13 +151,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 throw e
             } catch (e: Throwable) {
                 android.util.Log.w("Studio", "export failed", e)
-                StudioState.Failed(
-                    when (e) {
-                        is java.net.UnknownHostException, is java.net.SocketTimeoutException, is java.net.ConnectException -> "مفيش إنترنت. وصّل النت وجرّب تاني، أو حمّل السورة الأول من شاشة القراء."
-                        is OutOfMemoryError -> "الموبايل محتاج ذاكرة فاضية أكتر. اقفل برامج تانية وجرّب."
-                        else -> "الفيديو متعملش: ${e.localizedMessage ?: e.javaClass.simpleName}"
-                    }
-                )
+                StudioState.Failed(VideoFiles.explain(e))
             }
         }
     }
@@ -178,9 +170,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = StudioState.Working("بجيب صوت الشيخ", it * 0.12f)
         }
         val audio = AudioTranscoder.toAac(part, timeline.startMs * 1000.0, timeline.endMs * 1000.0, File(app.cacheDir, "studio.mp3")) { job.ensureActive() }
-        val dir = File(app.cacheDir, "shared").apply { mkdirs() }
-        dir.listFiles { f -> f.name.startsWith("noor_") }?.forEach { it.delete() }
-        val file = File(dir, "noor_${s.surah}_${s.from}-${s.to}_${System.currentTimeMillis() / 1000}.mp4")
+        val file = VideoFiles.fresh(app, "${s.surah}_${s.from}-${s.to}")
         val film = if (s.scene != Scene.STORY) null else StoryShot(app, { ms -> timeline.wordAt(timeline.startMs + ms).let { (a, w) -> StoryFilm.at(s.surah, a, w) } }, timeline.lengthMs)
         val scene = if (film != null) null else SceneRenderer(s.scene, s.format.width, s.format.height, s.photo)
         val text = AyahPainter(app, s.format.width, s.format.height, s.highlight && r.timesWords, shade = film != null)
@@ -193,21 +183,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             scene?.draw(canvas, ms)
             text.draw(canvas, timeline, timeline.startMs + ms, caption)
         }
-        return StudioState.Done(file, ((timeline.lengthMs + 500) / 1000).toInt(), saveToGallery(file))
+        return StudioState.Done(file, ((timeline.lengthMs + 500) / 1000).toInt(), VideoFiles.saveToGallery(app, file))
     }
-
-    private fun saveToGallery(file: File): Boolean = Build.VERSION.SDK_INT >= 29 && runCatching {
-        val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/NoorAlMurattil")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        }
-        val uri = app.contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)!!
-        app.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-        app.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-        true
-    }.getOrDefault(false)
 
     companion object {
         const val MAX_AYAT = 60

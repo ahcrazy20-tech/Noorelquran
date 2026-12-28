@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: seerah]"*) ONLY=seerah; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: english]"*) ONLY=english; SCREENS=today;; *"[device: alarms]"*) ONLY=alarms;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: seerah]"*) ONLY=seerah; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: english]"*) ONLY=english; SCREENS=today;; *"[device: journey]"*) ONLY=journey; SCREENS="today stats myfilm";; *"[device: alarms]"*) ONLY=alarms;; esac
 
 crashes() {
   echo "== crashes =="
@@ -82,7 +82,7 @@ PY
   sleep 2
 }
 
-for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer hisn ramadan zakat arqibla umrah kids home search studio sky routines stories hajj teacher}; do
+for s in ${SCREENS:-today hub hifzplan salah qiyam appointments reciters mushaf khatmat settings stats galaxy review mutashabihat compare books journal audio prayer hisn ramadan zakat arqibla umrah kids home search studio sky routines stories hajj teacher myfilm}; do
   open "$s" 4; shot "$s"; alive "$s"
   case "$s" in today|hub|hifzplan|salah|qiyam|appointments|ramadan|zakat|kids|stats|prayer|studio|sky|stories|hajj|teacher) adb shell input swipe 540 1700 540 500 300; sleep 1; shot "${s}_2";; esac
 done
@@ -155,6 +155,25 @@ if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/v.mp4
   for t in 1 4 8; do ffmpeg -v error -ss $t -i /tmp/v.mp4 -frames:v 1 -y "$OUT/v6_frame_$t.png"; done
 else echo "::error::no video was made"; FAIL=1; adb logcat -d | grep -iE 'studio|codec|EGL|muxer' | tail -30; fi
 }
+
+if [ "$ONLY" = journey ]; then
+echo "== the film of the user's own journey =="
+which ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+echo "listening log after the recitation above:"; adb shell cat /data/data/$PKG/shared_prefs/noor_listening.xml | tail -3
+adb shell input keyevent KEYCODE_MEDIA_STOP; fresh; adb logcat -c; open myfilm 20; for i in 1 2 3 4 5 6; do shot "j1_preview_$i"; sleep 7; done; alive myfilm
+tap "احفظ الفيلم"; sleep 10; shot j2_working
+VIDEO=; T0=$(date +%s); for i in $(seq 1 180); do sleep 8; VIDEO=$(adb shell ls -t /sdcard/Movies/NoorAlMurattil/ 2>/dev/null | grep -m1 noor_journey | tr -d '\r'); [ -n "$VIDEO" ] && break; adb shell pidof $PKG >/dev/null || break; [ $((i % 15)) = 0 ] && { shot j2_working; adb logcat -d -s Story:* | tail -2; }; done
+echo "saved in $(( $(date +%s) - T0 ))s: $VIDEO"; sleep 4; shot j3_done; alive journey_film; adb logcat -d -s Story:* | tail -12
+if [ -n "$VIDEO" ] && adb pull "/sdcard/Movies/NoorAlMurattil/$VIDEO" /tmp/journey.mp4; then
+  ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,avg_frame_rate,duration,sample_rate -of compact /tmp/journey.mp4
+  ffmpeg -v error -i /tmp/journey.mp4 -f null - 2>&1 | head -5
+  # Two voices with silence before, between and after them.
+  ffmpeg -hide_banner -i /tmp/journey.mp4 -af volumedetect,silencedetect=n=-45dB:d=1.5 -vn -f null - 2>&1 | grep -E 'mean_volume|max_volume|silence_'
+  D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/journey.mp4 | cut -d. -f1)
+  for t in $(seq 3 4 "$D"); do ffmpeg -v error -ss "$t" -i /tmp/journey.mp4 -frames:v 1 -y "$OUT/$(printf 'j4_%03d' "$t").png"; done
+else echo "::error::the film was not made"; FAIL=1; adb logcat -d | grep -iE 'studio|codec|EGL|muxer|Story' | tail -40; fi
+crashes
+fi
 
 if [ -z "$ONLY" ] || [ "$ONLY" = story ]; then
 echo "== the stories as films =="

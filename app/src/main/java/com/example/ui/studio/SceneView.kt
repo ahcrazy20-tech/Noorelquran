@@ -34,7 +34,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun SceneView(
     /** Null: nothing is drawn behind the words. */ scene: Scene?, photo: Bitmap?, timeline: AyahTimeline?, caption: Caption, highlight: Boolean,
-    modifier: Modifier = Modifier, onFrame: ((placeMs: Long) -> Unit)? = null, clock: (elapsedMs: Long) -> Long
+    modifier: Modifier = Modifier, onFrame: ((placeMs: Long) -> Unit)? = null,
+    /** Draws something of its own over the scene. */ over: ((canvas: android.graphics.Canvas, width: Int, height: Int, placeMs: Long) -> Unit)? = null, clock: (elapsedMs: Long) -> Long
 ) {
     val context = LocalContext.current
     BoxWithConstraints(modifier.clipToBounds()) {
@@ -61,6 +62,7 @@ internal fun SceneView(
             drawIntoCanvas { c ->
                 renderer?.draw(c.nativeCanvas, t)
                 if (timeline != null) painter.draw(c.nativeCanvas, timeline, clock(t), caption)
+                over?.invoke(c.nativeCanvas, w, h, clock(t))
             }
         }
     }
