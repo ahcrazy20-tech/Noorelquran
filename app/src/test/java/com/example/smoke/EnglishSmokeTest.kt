@@ -55,6 +55,8 @@ class EnglishSmokeTest {
             compose.onNodeWithTag("open_more").performClick(); compose.waitForIdle()
             compose.waitUntil(20_000) { compose.onAllNodesWithTag("snackbar").fetchSemanticsNodes().isEmpty() }
             assertTrue(key, Hub.items.any { it.key == key })
+            // The features page may still be on its way in after the last page's work: a person waits for it too.
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("menu_$key").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("menu_$key").performScrollTo().performClick(); compose.waitForIdle()
         }
         compose.onNodeWithTag("nav_today").performClick(); compose.waitForIdle()
