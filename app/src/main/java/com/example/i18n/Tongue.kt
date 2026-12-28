@@ -105,7 +105,7 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
     fun say(text: String): String {
         if (text.none { isArabicLetter(it) || it in '٠'..'٩' }) return text
         synchronized(told) { told[text] }?.let { return it }
-        val out = find(text, 0)?.let { if (isArabicLetter(text.first())) it.replaceFirstChar(Char::uppercaseChar) else it } ?: text.also(::missing)
+        val out = find(text, 0)?.let { if (isArabicLetter(text.first())) it.replaceFirstChar(Char::uppercaseChar) else it }?.let(::one) ?: text.also(::missing)
         synchronized(told) { told[text] = out }
         return out
     }
@@ -153,7 +153,7 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
             when {
                 place.isBlank() -> place
                 surah != null -> place.replace(inner, surah)
-                else -> find(place, depth + 1) ?: when {
+                else -> find(place, depth + 1)?.also { if (p.weight <= WEAK && !vowelled(it) && '﴿' !in it && it.any(::isArabicLetter)) return null } ?: when {
                     '﴿' in p.parts[i] -> place
                     // "{} و{}" or "{} من {}" fits nearly everything, so nothing in it may stay Arabic, unless it is a name.
                     p.weight <= WEAK && NAMED.none { it in p.parts[i] } -> return null
@@ -189,6 +189,10 @@ class Dictionary(val code: String, words: Map<String, String>, val surahs: List<
 
     companion object {
         private const val SURE = 14
+        private val ONE = Regex("(?<![\\d.,:/])1 (days|nights|hours|minutes|months|years|weeks|pages|surahs|prayers|times|chapters|scenes|people|ayat|adhkar)\\b")
+
+        /** "1 days" is "1 day". */
+        internal fun one(s: String): String = if ("1 " !in s) s else ONE.replace(s) { "1 " + when (val n = it.groupValues[1]) { "ayat" -> "ayah"; "adhkar" -> "dhikr"; "people" -> "person"; else -> n.dropLast(1) } }
         private const val WEAK = 5
         private val NAMED = listOf("بصوت", "ختمة", "الشيخ")
         private const val NAME = 34

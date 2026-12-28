@@ -43,6 +43,8 @@ class TongueTest {
         says("🤍 الإحرام من الميقات", "🤍 Ihram from the miqat")
         says("كل الجمعة الساعة ١٠:٠٠ ص", "Every Friday at 10:00 AM")
         says("كل يوم بعد الفجر بـ٢٠ دقيقة", "Every day after Fajr by 20 minutes")
+        says("🔥 من غير انقطاع: الصلاة ٢ يوم • القيام ٣ ليلة", "🔥 Without a break: Prayer 2 days • Night prayer 3 nights")
+        says("الصلاة ١ يوم", "Prayer 1 day")
         // Half a sentence is worse than an Arabic one.
         says("البرتقال والتفاح", "البرتقال والتفاح")
     }
