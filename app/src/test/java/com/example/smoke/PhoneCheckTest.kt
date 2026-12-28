@@ -81,6 +81,7 @@ class PhoneCheckTest {
         assertTrue(t.any { it.title == "في رحاب الحرم" && "31" in it.what && "60" in it.what })
         assertEquals(10f, CheckReport.batteryPerHour(r)!!, 0.01f)
         assertEquals(Grade.FAIR, CheckReport.smooth(r))
+        assertNull(CheckReport.smooth(r.copy(results = emptyList())))
         assertEquals(Grade.GOOD, CheckReport.heat(r))
         val text = CheckReport.text(r)
         assertTrue(text, "SM-S928B" in text && "stall 880ms deep.Galaxy.build:40" in text && text.lines().count { " | open " in it } == 5)

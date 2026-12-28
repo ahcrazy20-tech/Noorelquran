@@ -45,8 +45,10 @@ object CheckReport {
         return out.sortedByDescending { it.weight }
     }
 
-    fun smooth(record: CheckRecord): Grade {
+    /** null: the check ended before anything moved. */
+    fun smooth(record: CheckRecord): Grade? {
         val moved = record.results.filter { it.moving.count >= 10 }
+        if (moved.isEmpty()) return null
         val all = moved.sumOf { it.moving.count }.coerceAtLeast(1)
         val late = moved.sumOf { it.moving.late } * 100f / all
         val scenes = record.results.filter { r -> r.scene != null && r.scene.perSecond < aim(r, record.facts.powerSave) * 0.8f }.size
@@ -76,7 +78,7 @@ object CheckReport {
         appendLine("تقرير «افحص موبايلي» — نور المرتل ${p.app}")
         appendLine("${p.model} • Android ${p.android} • ${p.chip} • ${p.screen} ${p.hz}Hz • RAM ${p.ramMb}MB")
         appendLine("battery ${p.battery}%>${p.batteryEnd}% cap ${p.capacityMah ?: "?"}mAh • temp ${p.temp ?: "?"}>${p.tempEnd ?: "?"}C • charging ${p.charging} • saver ${p.powerSave} • light ${p.brightness ?: "?"}/255")
-        appendLine("end: ${record.end ?: "CLOSED"}" + (record.reached?.let { " at $it" } ?: "") + " • smooth ${smooth(record)} • heat ${heat(record) ?: "?"} • battery ${battery(record) ?: "?"}" + (batteryPerHour(record)?.let { " ${f(it)}%/h" } ?: ""))
+        appendLine("end: ${record.end ?: "CLOSED"}" + (record.reached?.let { " at $it" } ?: "") + " • smooth ${smooth(record) ?: "?"} • heat ${heat(record) ?: "?"} • battery ${battery(record) ?: "?"}" + (batteryPerHour(record)?.let { " ${f(it)}%/h" } ?: ""))
         val t = troubles(record)
         if (t.isNotEmpty()) { appendLine(); t.take(12).forEach { appendLine("- ${it.title}: ${it.what}") } }
         appendLine()

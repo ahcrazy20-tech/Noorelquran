@@ -214,7 +214,7 @@ private fun Report(r: CheckRecord, palette: NoorPalette) {
         CheckRecord.End.DONE -> Unit
     }
     Panel(palette) {
-        Line("الحركة", when (CheckReport.smooth(r)) { Grade.GOOD -> "سلسة"; Grade.FAIR -> "فيها تقطيع بسيط"; Grade.BAD -> "بتقطّع" }, CheckReport.smooth(r), palette)
+        Line("الحركة", when (CheckReport.smooth(r)) { Grade.GOOD -> "سلسة"; Grade.FAIR -> "فيها تقطيع بسيط"; Grade.BAD -> "بتقطّع"; null -> "ملحقتش تتقاس" }, CheckReport.smooth(r), palette)
         val heat = CheckReport.heat(r)
         Line("الحرارة", heat?.let { "من ${ar(r.facts.temp!!.roundToInt())} لـ ${ar(r.facts.tempEnd!!.roundToInt())} درجة" } ?: "الموبايل مقالش", heat, palette)
         val hour = CheckReport.batteryPerHour(r)
