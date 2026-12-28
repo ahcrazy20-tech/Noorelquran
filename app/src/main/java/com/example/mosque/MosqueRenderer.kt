@@ -114,6 +114,7 @@ class MosqueRenderer(private val context: Context) : GLSurfaceView.Renderer {
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) { width = w; height = h }
 
     override fun onDrawFrame(gl: GL10?) {
+        com.example.check.SceneBeat.drawn()
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         if (empties > 0) {
