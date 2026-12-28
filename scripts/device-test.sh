@@ -8,7 +8,7 @@ OUT=${2:-shots}
 mkdir -p "$OUT"
 FAIL=0
 # One section only, to check a fix quickly. The whole run stays the default.
-ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: seerah]"*) ONLY=seerah; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: alarms]"*) ONLY=alarms;; esac
+ONLY=""; case "${MESSAGE:-}" in *"[device: mosque]"*) ONLY=mosque; SCREENS=today;; *"[device: haram]"*) ONLY=haram; SCREENS=today;; *"[device: story]"*) ONLY=story; SCREENS="stories hub";; *"[device: book]"*) ONLY=book; SCREENS="today mushaf";; *"[device: live]"*) ONLY=live; SCREENS=today;; *"[device: seerah]"*) ONLY=seerah; SCREENS=today;; *"[device: rest]"*) ONLY=rest; SCREENS=today;; *"[device: teacher]"*) ONLY=teacher; SCREENS="today hub";; *"[device: english]"*) ONLY=english; SCREENS=today;; *"[device: alarms]"*) ONLY=alarms;; esac
 
 crashes() {
   echo "== crashes =="
@@ -277,6 +277,21 @@ adb shell dumpsys alarm | grep -A3 "$PKG" | grep -c "noor.ALARM" | sed 's/^/alar
 open today 4; shot w2_today
 fi
 [ "$ONLY" = teacher ] && crashes
+
+if [ -z "$ONLY" ] || [ "$ONLY" = english ] || [ "$ONLY" = alarms ]; then
+echo "== the app in English, with a translation of the meanings =="
+open language 4; shot z0_language; tap "English"; sleep 2; shot z1_language_en
+tap "Saheeh International"; sleep 12; shot z2_translation
+adb shell "ls -l /data/data/$PKG/files/meanings/20.txt" || { echo "::error::the translation did not come"; FAIL=1; }
+for s in today hub mushaf prayer salah hifzplan teacher settings stories hisn umrah hajj reciters stats zakat ramadan qiyam routines privacy seerah; do open "$s" 4; shot "en_$s"; alive "en_$s"; done
+adb shell input keyevent KEYCODE_BACK
+open today 2; adb shell input swipe 540 1700 540 500 300; sleep 1; shot en_today_2
+open mushaf 4; tap "Ayah by ayah"; sleep 2; shot en_ayat
+adb shell am force-stop $PKG; open today 6; shot en_again
+open language 4; tap "العربية"; sleep 2; shot z3_back
+grep_pref() { adb shell cat /data/data/$PKG/shared_prefs/noor_language.xml | tr -d "\n"; }; grep_pref; echo
+fi
+[ "$ONLY" = english ] && crashes
 
 if [ "$ONLY" != alarms ]; then # every screen, then straight to what rings by itself
 echo "== qiyam prayer page =="

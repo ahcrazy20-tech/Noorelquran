@@ -37,7 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
+import com.example.i18n.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,7 +45,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
+import com.example.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -58,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -115,6 +116,15 @@ fun SettingsScreen(viewModel: NoorMainViewModel) {
             }
         }
 
+        item {
+            NoorCard {
+                SectionHeader(title = "اللغة", subtitle = "الواجهة والترجمة", icon = Icons.Default.Info)
+                OutlinedButton(onClick = { viewModel.navigate("language") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("settings_language")) {
+                    Text((com.example.i18n.Tongue.language.ownName + (com.example.i18n.Meanings.chosen?.let { " • " + it.language } ?: "")), color = palette.accent)
+                }
+            }
+        }
+
         item { com.example.ui.deep.DeepSettingsCard(palette, onOpenAccessible = { viewModel.navigate("a11y") }) }
 
         item {
@@ -142,7 +152,7 @@ fun SettingsScreen(viewModel: NoorMainViewModel) {
                 Text("مصدر التفسير", color = palette.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TafsirSource.entries.forEach { src ->
-                        Chip(src.arabicName, settings.tafsirSource == src, palette) { viewModel.setTafsirSource(src) }
+                        Chip(src.arabicName, settings.tafsirSource == src && com.example.i18n.Meanings.chosen == null, palette) { viewModel.setTafsirSource(src) }
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))

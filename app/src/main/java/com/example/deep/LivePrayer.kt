@@ -44,7 +44,7 @@ object LivePrayer {
         NoorNotifications.ensureChannels(context)
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "العد التنازلي للصلاة", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL_ID, com.example.i18n.Tongue.say(context, "العد التنازلي للصلاة"), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "عدّاد حيّ قبل الأذان على شاشة القفل وشريط الحالة (Live Updates)"
                 group = "noor_group_prayer"
                 setSound(null, null)
@@ -126,8 +126,8 @@ object LivePrayer {
                 .setProgressTrackerIcon(android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_noor))
             Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_noor)
-                .setContentTitle(title)
-                .setContentText(body)
+                .setContentTitle(com.example.i18n.Tongue.say(app, title))
+                .setContentText(com.example.i18n.Tongue.say(app, body))
                 .setStyle(style)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -142,14 +142,14 @@ object LivePrayer {
                 .addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
                 .also { b ->
                     // The short text shown in the status bar chip (Android 16 API, called by name to stay safe on older SDK stubs).
-                    runCatching { b.javaClass.getMethod("setShortCriticalText", String::class.java).invoke(b, prayer.arabicName) }
+                    runCatching { b.javaClass.getMethod("setShortCriticalText", String::class.java).invoke(b, com.example.i18n.Tongue.say(app, prayer.arabicName)) }
                 }
                 .build()
         } else {
             NotificationCompat.Builder(app, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_noor)
-                .setContentTitle(title)
-                .setContentText(body)
+                .setContentTitle(com.example.i18n.Tongue.say(app, title))
+                .setContentText(com.example.i18n.Tongue.say(app, body))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)

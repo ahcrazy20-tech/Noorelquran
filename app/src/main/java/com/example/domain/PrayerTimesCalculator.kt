@@ -33,7 +33,7 @@ enum class CalculationMethod(
     QATAR("قطر", 18.0, ishaMinutesAfterMaghrib = 90),
     DUBAI("دبي (الإمارات)", 18.2, 18.2),
     JORDAN("الأردن", 18.0, 18.0),
-    MOROCCO("المغرب", 19.0, 17.0),
+    MOROCCO("المملكة المغربية", 19.0, 17.0),
     ALGERIA("الجزائر", 18.0, 17.0),
     TUNISIA("تونس", 18.0, 18.0),
     TURKEY("تركيا (ديانت)", 18.0, 17.0),

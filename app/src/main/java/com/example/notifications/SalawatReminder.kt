@@ -168,10 +168,10 @@ object SalawatReminder {
             if (friday) "🌙 جمعة مباركة — أكثِر من الصلاة على النبي ﷺ" else phrase.display,
             "${phrase.display}\n\n$virtue\n\nصلّيت اليوم: $count", NOTIFICATION_ID
         )
-            .setContentText(virtue)
+            .setContentText(com.example.i18n.Tongue.say(virtue))
             .setOnlyAlertOnce(false)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, "صلّيتُ عليه ﷺ", done)
+            .addAction(0, com.example.i18n.Tongue.say("صلّيتُ عليه ﷺ"), done)
             .build()
     }
 
@@ -314,7 +314,7 @@ class SalawatReceiver : BroadcastReceiver() {
                 SalawatReminder.addToToday(context)
                 SalawatService.stop(context)
                 NotificationManagerCompat.from(context).cancel(7400)
-                android.widget.Toast.makeText(context, "صلّى الله عليه وسلم ✨ — ${SalawatReminder.todayCount(context)} اليوم", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, com.example.i18n.Tongue.say(context, "صلّى الله عليه وسلم ✨ — ${SalawatReminder.todayCount(context)} اليوم"), android.widget.Toast.LENGTH_SHORT).show()
             }
             else -> {
                 val pending = goAsync()

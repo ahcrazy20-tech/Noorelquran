@@ -16,6 +16,7 @@ import com.example.data.quran.QuranTextStore
 import com.example.domain.ArabicText
 import com.example.domain.Prayer
 import com.example.domain.PrayerTimesCalculator
+import com.example.i18n.Tongue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,9 +59,9 @@ object NoorWidgets {
         val s = NoorPreferences.get(context).current
         val place = s.place
         if (place == null) {
-            views.setTextViewText(R.id.widget_place, "نور المرتل")
-            views.setTextViewText(R.id.widget_prayer_name, "حدّد موقعك")
-            views.setTextViewText(R.id.widget_prayer_time, "افتح التطبيق لحساب المواقيت")
+            views.setTextViewText(R.id.widget_place, Tongue.say(context, "نور المرتل"))
+            views.setTextViewText(R.id.widget_prayer_name, Tongue.say(context, "حدّد موقعك"))
+            views.setTextViewText(R.id.widget_prayer_time, Tongue.say(context, "افتح التطبيق لحساب المواقيت"))
             views.setChronometer(R.id.widget_countdown, SystemClock.elapsedRealtime(), "", false)
         } else {
             val tz = TimeZone.getTimeZone(place.timeZoneId)
@@ -69,9 +70,9 @@ object NoorWidgets {
             val tomorrow = PrayerTimesCalculator.calculateFor(place.latitude, place.longitude, now + 86_400_000L, tz, s.effectiveMethod, s.asrSchool)
             val next = Prayer.entries.firstOrNull { today.epochMillis(it) > now }
             val (prayer, at, times) = if (next != null) Triple(next, today.epochMillis(next), today) else Triple(Prayer.FAJR, tomorrow.epochMillis(Prayer.FAJR), tomorrow)
-            views.setTextViewText(R.id.widget_place, "${place.nameArabic} • ${hijriToday(tz, s.hijriAdjustment)}")
-            views.setTextViewText(R.id.widget_prayer_name, prayer.arabicName)
-            views.setTextViewText(R.id.widget_prayer_time, "الأذان ${ArabicText.toArabicDigits(times.formatted(prayer))}")
+            views.setTextViewText(R.id.widget_place, Tongue.say(context, "${place.nameArabic} • ${hijriToday(tz, s.hijriAdjustment)}"))
+            views.setTextViewText(R.id.widget_prayer_name, Tongue.say(context, prayer.arabicName))
+            views.setTextViewText(R.id.widget_prayer_time, Tongue.say(context, "الأذان ${ArabicText.toArabicDigits(times.formatted(prayer))}"))
             views.setChronometer(R.id.widget_countdown, SystemClock.elapsedRealtime() + (at - now), null, true)
             views.setChronometerCountDown(R.id.widget_countdown, true)
         }
@@ -86,19 +87,19 @@ object NoorWidgets {
         if (k != null) {
             val done = k.doneToday(today)
             val target = k.todayTarget(today).coerceAtLeast(1)
-            views.setTextViewText(R.id.wird_title, if (done >= target) "وردك خلص النهارده ✓" else "فاضل ${ar(target - done)} من ${ar(target)} صفحة")
-            views.setTextViewText(R.id.wird_sub, "${k.title} • ${ar(k.done * 100 / com.example.data.khatmah.MUSHAF_PAGES)}٪")
+            views.setTextViewText(R.id.wird_title, Tongue.say(context, if (done >= target) "وردك خلص النهارده ✓" else "فاضل ${ar(target - done)} من ${ar(target)} صفحة"))
+            views.setTextViewText(R.id.wird_sub, Tongue.say(context, "${k.title} • ${ar(k.done * 100 / com.example.data.khatmah.MUSHAF_PAGES)}٪"))
             views.setProgressBar(R.id.wird_progress, target, done.coerceAtMost(target), false)
         } else {
             val s = NoorPreferences.get(context).current
             val name = QuranStaticCatalog.allSurahs.firstOrNull { it.number == s.lastSurah }?.nameArabic.orEmpty()
-            views.setTextViewText(R.id.wird_title, "كمّل سورة $name")
-            views.setTextViewText(R.id.wird_sub, "صفحة ${ar(s.lastPage)}")
+            views.setTextViewText(R.id.wird_title, Tongue.say(context, "كمّل سورة $name"))
+            views.setTextViewText(R.id.wird_sub, Tongue.say(context, "صفحة ${ar(s.lastPage)}"))
             views.setProgressBar(R.id.wird_progress, 604, s.lastPage, false)
         }
         val plan = com.example.daily.HifzPlanStore.get(context).apply { refresh() }.state.value.today
-        views.setTextViewText(R.id.wird_hifz, if (plan == null || plan.tasks.isEmpty()) "الحفظ: —" else "الحفظ: ${ar(plan.done)}/${ar(plan.tasks.size)}")
-        views.setTextViewText(R.id.wird_salah, "الصلوات: ${ar(com.example.daily.SalahLog.get(context).state.value.day(today).prayedCount)}/٥")
+        views.setTextViewText(R.id.wird_hifz, Tongue.say(context, if (plan == null || plan.tasks.isEmpty()) "الحفظ: —" else "الحفظ: ${ar(plan.done)}/${ar(plan.tasks.size)}"))
+        views.setTextViewText(R.id.wird_salah, Tongue.say(context, "الصلوات: ${ar(com.example.daily.SalahLog.get(context).state.value.day(today).prayedCount)}/٥"))
         views.setOnClickPendingIntent(R.id.widget_root, openApp(context, 8300) { putExtra(EXTRA_OPEN_TAB, "today") })
         val s = NoorPreferences.get(context).current
         views.setOnClickPendingIntent(
@@ -142,7 +143,7 @@ object NoorWidgets {
         val surahName = QuranStaticCatalog.allSurahs.firstOrNull { it.number == v.surah }?.nameArabic.orEmpty()
         val views = RemoteViews(context.packageName, R.layout.widget_ayah)
         views.setTextViewText(R.id.widget_ayah_text, "﴿${v.text}﴾")
-        views.setTextViewText(R.id.widget_ayah_ref, "سورة $surahName • ${ArabicText.toArabicDigits(v.ayah.toString())}")
+        views.setTextViewText(R.id.widget_ayah_ref, Tongue.say(context, "سورة $surahName • ${ArabicText.toArabicDigits(v.ayah.toString())}"))
         views.setOnClickPendingIntent(R.id.widget_root, openApp(context, 8200) {
             putExtra(EXTRA_OPEN_SURAH, v.surah)
             putExtra(EXTRA_OPEN_AYAH, v.ayah)

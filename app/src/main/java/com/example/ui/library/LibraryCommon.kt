@@ -26,7 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import com.example.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -93,7 +93,7 @@ fun GlyphButton(glyph: String, palette: NoorPalette, active: Boolean = false, co
     Box(
         modifier = Modifier.size(38.dp).clip(CircleShape)
             .background(if (active) palette.accent else palette.accent.copy(alpha = 0.12f))
-            .clickable(onClickLabel = contentDescription, onClick = onClick),
+            .clickable(onClickLabel = com.example.i18n.say(contentDescription), onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Text(glyph, color = if (active) palette.background else palette.accent, fontWeight = FontWeight.Bold) }
 }

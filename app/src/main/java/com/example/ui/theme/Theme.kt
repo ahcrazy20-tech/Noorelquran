@@ -80,7 +80,7 @@ fun MyApplicationTheme(
 ) {
     val palette = paletteFor(themeMode, isSystemInDarkTheme())
     CompositionLocalProvider(
-        LocalLayoutDirection provides LayoutDirection.Rtl,
+        LocalLayoutDirection provides if (com.example.i18n.Tongue.language.rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr,
         LocalNoorPalette provides palette
     ) {
         MaterialTheme(

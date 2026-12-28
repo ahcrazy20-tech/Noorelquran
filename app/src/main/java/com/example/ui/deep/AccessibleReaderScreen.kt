@@ -14,7 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
+import com.example.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,7 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
+import com.example.i18n.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -89,7 +89,7 @@ fun AccessibleReaderScreen(main: NoorMainViewModel, vm: DeepViewModel) {
     }
 
     LaunchedEffect(surah, ayah, showTafsir) {
-        if (showTafsir && tafsir == null) tafsir = main.tafsirFor(surah, ayah) ?: "التفسير غير متاح الآن (محتاج إنترنت أول مرة)."
+        if (showTafsir && tafsir == null) tafsir = main.arabicTafsirFor(surah, ayah) ?: "التفسير غير متاح الآن (محتاج إنترنت أول مرة)."
     }
 
     val title = "سورة ${meta?.nameArabic ?: ""}، الآية ${ar(ayah)} من ${ar(meta?.ayahCount ?: 0)}"
@@ -138,7 +138,7 @@ fun AccessibleReaderScreen(main: NoorMainViewModel, vm: DeepViewModel) {
             A11yButton(if (showTafsir) "الآية" else "التفسير", fg, Modifier.weight(1f)) { showTafsir = !showTafsir }
             A11yButton("اقرأ التفسير بصوت", fg, Modifier.weight(1.4f)) {
                 scope.launch {
-                    val t = tafsir ?: main.tafsirFor(surah, ayah)
+                    val t = tafsir ?: main.arabicTafsirFor(surah, ayah)
                     tafsir = t
                     if (!t.isNullOrBlank()) VoiceSpeaker.get(context).speak(t)
                 }

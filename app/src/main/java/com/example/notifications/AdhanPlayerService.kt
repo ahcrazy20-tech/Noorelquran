@@ -212,7 +212,7 @@ class AdhanPlayerService : Service() {
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setContentIntent(screenIntent(this))
-            .addAction(0, "⏹ إيقاف الأذان", stopIntent(this))
+            .addAction(0, com.example.i18n.Tongue.say("⏹ إيقاف الأذان"), stopIntent(this))
             // Android 14+ lets the user swipe away even an ongoing notification; swiping it must
             // stop the adhan, otherwise the sound keeps playing with nothing left to stop it.
             .setDeleteIntent(dismissIntent(this))
@@ -301,7 +301,7 @@ class AdhanPlayerService : Service() {
             NoorNotifications.post(
                 context, PRAYER_NOTIFICATION_ID, NoorAlert.PRAYER, "🕌 $title",
                 (if (body.isNotBlank()) "$body\n\n" else "") + "دعاء ما بعد الأذان:\n$DUA_AFTER_ADHAN"
-            ) { prayedAction(context, title)?.let { addAction(0, "صلّيتها ✓", it) } }
+            ) { prayedAction(context, title)?.let { addAction(0, com.example.i18n.Tongue.say("صلّيتها ✓"), it) } }
         }
 
         /** "I prayed it": logs the prayer named in [title] straight from the notification. */
@@ -318,8 +318,8 @@ class AdhanPlayerService : Service() {
         fun postFinalNotification(context: Context, title: String, body: String) {
             val text = (if (body.isNotBlank()) "$body\n\n" else "") + "دعاء ما بعد الأذان:\n$DUA_AFTER_ADHAN"
             NoorNotifications.post(context, 7002, NoorAlert.AFTER_ADHAN, title, text) {
-                setContentText(body.ifBlank { "حان وقت الصلاة" })
-                prayedAction(context, title)?.let { addAction(0, "صلّيتها ✓", it) }
+                setContentText(com.example.i18n.Tongue.say(body.ifBlank { "حان وقت الصلاة" }))
+                prayedAction(context, title)?.let { addAction(0, com.example.i18n.Tongue.say("صلّيتها ✓"), it) }
             }
             runCatching { NotificationManagerCompat.from(context).cancel(PRAYER_NOTIFICATION_ID) }
         }

@@ -312,7 +312,7 @@ class QuranAiCompanionViewModel(application: Application) : AndroidViewModel(app
         promptForModel: String
     ) {
         val grounded = promptForModel.startsWith("المصادر")
-        val sys = (if (grounded) systemPrompt + com.example.deep.GroundedAssistant.CITE_RULES else systemPrompt) + com.example.agent.AgentTools.RULES
+        val sys = (if (grounded) systemPrompt + com.example.deep.GroundedAssistant.CITE_RULES else systemPrompt) + com.example.agent.AgentTools.RULES + com.example.data.ai.AiTasks.languageRule()
         val localSys = if (grounded) localSystemPrompt + com.example.deep.GroundedAssistant.CITE_RULES else localSystemPrompt
         run {
             val failures = mutableListOf<String>()

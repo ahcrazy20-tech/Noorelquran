@@ -20,10 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
+import com.example.i18n.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import com.example.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -102,6 +102,7 @@ object Hub {
         HubItem("arqibla", "🕋", "القبلة بالكاميرا", "الكعبة مرسومة على اللي قدامك", HubGroup.TOOLS, "اتجاه بوصلة مكة"),
         HubItem("zakat", "🪙", "حاسبة الزكاة", "زكاة المال والذهب والفطر", HubGroup.TOOLS, "نصاب فلوس صدقة فطر"),
         HubItem("camera", "📷", "المصحف بالكاميرا", "صوّر الصفحة وافتح مكانها", HubGroup.TOOLS, "صورة تصوير"),
+        HubItem("language", "🌍", "اللغة", "الواجهة بالإنجليزي، ومعاني القرآن بأكتر من ٥٠ لغة", HubGroup.TOOLS, "language english translation ترجمة انجليزي فرنسي اردو معاني لغات"),
         HubItem("a11y", "♿", "القارئ الميسّر", "خط كبير وتباين عالي", HubGroup.TOOLS, "مكفوفين كبار السن نظر"),
         HubItem("stats", "🏅", "إنجازاتي", "الصلاة والصيام والقيام والقراءة", HubGroup.TOOLS, "احصائيات سلسلة تقرير"),
         HubItem("home", "🧩", "ترتيب صفحة اليوم", "اختار الكروت والاختصارات", HubGroup.TOOLS, "تخصيص رئيسية اخفاء اختصارات"),
@@ -180,7 +181,7 @@ private fun Near(items: List<HubItem>, pinned: List<String>, palette: NoorPalett
                 row.forEach { item ->
                     Column(
                         Modifier.weight(1f).fillMaxHeight().clip(shape).background(palette.accent.copy(alpha = 0.12f))
-                            .combinedClickable(onLongClickLabel = pinLabel(item.key in pinned), onLongClick = { onPin(item.key) }) { onOpen(item.key) }
+                            .combinedClickable(onLongClickLabel = com.example.i18n.say(pinLabel(item.key in pinned)), onLongClick = { onPin(item.key) }) { onOpen(item.key) }
                             .testTag("near_${item.key}").padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -215,7 +216,7 @@ private fun Tile(item: HubItem, on: Boolean, pinned: Boolean, palette: NoorPalet
     Column(
         modifier.clip(shape).background(palette.card)
             .border(1.dp, palette.accent.copy(alpha = if (on) 0.8f else 0.16f), shape)
-            .combinedClickable(onLongClickLabel = pinLabel(pinned), onLongClick = onPin, onClick = onClick)
+            .combinedClickable(onLongClickLabel = com.example.i18n.say(pinLabel(pinned)), onLongClick = onPin, onClick = onClick)
             .testTag("menu_${item.key}")
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)

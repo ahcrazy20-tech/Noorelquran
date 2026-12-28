@@ -336,7 +336,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             if (scrollTo != null) _scrollToAyah.value = scrollTo
             _tafsirAvailability.value = TafsirAvailability.LOADING
             val source = prefs.current.tafsirSource
-            val tafsir = store.tafsirForSurah(source, surah.number)
+            val tafsir = com.example.i18n.Meanings.surah(getApplication(), surah.number) ?: store.tafsirForSurah(source, surah.number)
             if (tafsir != null) {
                 _ayahs.value = verses.map { it.toAyahItem(tafsir[it.ayah]) }
                 _tafsirAvailability.value = TafsirAvailability.READY
@@ -381,7 +381,20 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun quarterStarts(): List<QuranVerse> = store.quarterStarts()
 
+    /** What explains an ayah on the screen: the translation the user chose, or else the Arabic tafsir. */
     suspend fun tafsirFor(surah: Int, ayah: Int): String? =
+        com.example.i18n.Meanings.surah(getApplication(), surah)?.get(ayah) ?: arabicTafsirFor(surah, ayah)
+
+    fun meaningChanged() = loadSurah(_selectedSurah.value)
+
+    /** Names outside the screens follow the language too. */
+    fun languageChanged() {
+        com.example.notifications.NoorNotifications.renameChannels(getApplication())
+        com.example.widget.NoorWidgets.updateAll(getApplication())
+    }
+
+    /** Always Arabic: for what is read aloud and for the assistant. */
+    suspend fun arabicTafsirFor(surah: Int, ayah: Int): String? =
         store.tafsirForSurah(prefs.current.tafsirSource, surah)?.get(ayah)
 
     fun search(query: String) {
@@ -406,6 +419,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
 
     fun setTafsirSource(source: TafsirSource) {
         prefs.update { it.copy(tafsirSource = source) }
+        com.example.i18n.Meanings.clear(getApplication())
         loadSurah(_selectedSurah.value)
     }
 
@@ -1630,7 +1644,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             override val liveReciting: Boolean get() = isPlaying.value
             override fun liveRun(action: com.example.agent.AgentAction) = com.example.agent.AgentExecutor.run(app, action, this@NoorMainViewModel)
             override suspend fun liveTafsir(surah: Int, ayah: Int): Pair<String, String>? =
-                tafsirFor(surah, ayah)?.takeIf { it.isNotBlank() }?.let { prefs.current.tafsirSource.arabicName to it }
+                arabicTafsirFor(surah, ayah)?.takeIf { it.isNotBlank() }?.let { prefs.current.tafsirSource.arabicName to it }
             override fun livePrayers(): String? = _prayerDay.value?.let { day ->
                 com.example.domain.Prayer.entries.filter { it.isObligatory }.joinToString("، ") { "${it.arabicName} ${day.today.formatted(it)}" } + ". " + nextPrayerSentence()
             }
@@ -1681,7 +1695,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             is com.example.domain.VoiceCommand.SleepTimer -> { player.setSleepTimer(cmd.minutes); "تمام، التلاوة ستتوقف بهدوء بعد ${cmd.minutes} دقيقة" }
             com.example.domain.VoiceCommand.TafsirCurrent -> {
                 val st = prefs.current
-                val t = tafsirFor(st.lastSurah, st.lastAyah)
+                val t = arabicTafsirFor(st.lastSurah, st.lastAyah)
                 if (t.isNullOrBlank()) "التفسير غير محمّل لهذه السورة، اتصل بالإنترنت مرة واحدة"
                 else "تفسير الآية ${st.lastAyah} من سورة ${surahName(st.lastSurah)}: $t"
             }
@@ -1988,7 +2002,7 @@ class NoorMainViewModel(application: Application) : AndroidViewModel(application
             val zekr = QuranStaticCatalog.adhkarCatalog.filter { it.category == "أذكار الصباح" }.randomOrNull()
             val outro = buildString {
                 if (ayah != null) {
-                    tafsirFor(ayah.surah, ayah.ayah)?.let { append("ومعناها باختصار: ${it.take(400)}. ") }
+                    arabicTafsirFor(ayah.surah, ayah.ayah)?.let { append("ومعناها باختصار: ${it.take(400)}. ") }
                 }
                 if (zekr != null) append("ذكر اليوم: ${zekr.arabicText.take(300)}. ")
                 append(if (wird.isNotBlank()) "وردك اليوم: $wird. " else "اجعل لك ورداً ولو صفحة واحدة. ")

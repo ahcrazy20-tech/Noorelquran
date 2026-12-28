@@ -11,9 +11,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
+import com.example.i18n.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import com.example.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -123,7 +123,7 @@ private fun PlaceCard(picture: Int, title: String, about: String, action: String
     val shape = RoundedCornerShape(24.dp)
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxWidth().aspectRatio(2.35f).clip(shape).border(1.dp, palette.accent.copy(alpha = 0.4f), shape)
-            .clickable(onClickLabel = action, onClick = onClick).testTag(tag)
+            .clickable(onClickLabel = com.example.i18n.say(action), onClick = onClick).testTag(tag)
     ) {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(picture), contentDescription = null,
@@ -168,7 +168,7 @@ private fun NextPrayerCard(day: PrayerDay?, now: Long, palette: NoorPalette, onO
             .background(palette.card)
             .background(Brush.verticalGradient(listOf(phase.tint.copy(alpha = if (palette.isDark) 0.42f else 0.30f), palette.accent.copy(alpha = 0.05f))))
             .border(1.dp, palette.accent.copy(alpha = 0.3f), shape)
-            .clickable(onClickLabel = "افتح سماء الصلاة") { onOpen("sky") }
+            .clickable(onClickLabel = com.example.i18n.say("افتح سماء الصلاة")) { onOpen("sky") }
             .testTag("today_prayer")
             .padding(16.dp)
     ) {
@@ -223,7 +223,7 @@ private fun PrayerDots(day: PrayerDay, now: Long, palette: NoorPalette) {
                             }
                         )
                         .border(1.5.dp, if (passed && status == SalahStatus.NONE) palette.accent else palette.accent.copy(alpha = 0.2f), CircleShape)
-                        .clickable(enabled = passed, onClickLabel = "سجّل صلاة ${p.arabicName}") {
+                        .clickable(enabled = passed, onClickLabel = com.example.i18n.say("سجّل صلاة ${p.arabicName}")) {
                             log.set(logDay, p, if (status == SalahStatus.NONE) SalahStatus.ON_TIME else SalahStatus.NONE)
                             NoorWidgets.updateAll(context)
                         }

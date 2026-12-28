@@ -1,5 +1,6 @@
 package com.example.notifications
 
+import com.example.i18n.Tongue
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
@@ -149,8 +150,8 @@ object NoorNotifications {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         NoorGroup.entries.forEach { g ->
             manager.createNotificationChannelGroup(
-                NotificationChannelGroup(g.id, g.arabicName).apply {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) description = g.description
+                NotificationChannelGroup(g.id, Tongue.say(context, g.arabicName)).apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) description = Tongue.say(g.description)
                 }
             )
         }
@@ -160,8 +161,8 @@ object NoorNotifications {
             .build()
         NoorAlert.entries.forEach { a ->
             manager.createNotificationChannel(
-                NotificationChannel(a.channelId, a.channelName, a.importance).apply {
-                    description = a.description
+                NotificationChannel(a.channelId, Tongue.say(context, a.channelName), a.importance).apply {
+                    description = Tongue.say(a.description)
                     group = a.group.id
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                     if (a.sound) setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), soundAttrs)
@@ -181,6 +182,9 @@ object NoorNotifications {
         LEGACY_CHANNELS.forEach { runCatching { manager.deleteNotificationChannel(it) } }
         channelsReady = true
     }
+
+    /** Android keeps the first name of a channel until it is told another. */
+    fun renameChannels(context: Context) { channelsReady = false; ensureChannels(context) }
 
     fun canPost(context: Context): Boolean =
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -264,10 +268,10 @@ object NoorNotifications {
             .setSmallIcon(R.drawable.ic_stat_noor)
             .setLargeIcon(largeIcon(context, alert))
             .setColor(alert.color)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body).setSummaryText(alert.group.arabicName))
-            .setSubText(alert.channelName)
+            .setContentTitle(Tongue.say(context, title))
+            .setContentText(Tongue.say(body))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(Tongue.say(body)).setSummaryText(Tongue.say(alert.group.arabicName)))
+            .setSubText(Tongue.say(alert.channelName))
             .setPriority(
                 when {
                     alert.importance >= NotificationManager.IMPORTANCE_HIGH -> NotificationCompat.PRIORITY_HIGH
@@ -315,10 +319,10 @@ object NoorNotifications {
                 "qiyam" -> "ابدأ القيام"
                 else -> null
             }
-            if (label != null) b.addAction(0, label, launchIntent(context, id + 50_000, alert.openTab))
+            if (label != null) b.addAction(0, Tongue.say(label), launchIntent(context, id + 50_000, alert.openTab))
         }
         if (alert.snoozable) {
-            b.addAction(0, "ذكّرني بعد ٣٠ د", AdhanScheduler.snoozeIntent(context, id, alert, title, body, 30))
+            b.addAction(0, Tongue.say("ذكّرني بعد ٣٠ د"), AdhanScheduler.snoozeIntent(context, id, alert, title, body, 30))
         }
         configure?.invoke(b)
         return try {

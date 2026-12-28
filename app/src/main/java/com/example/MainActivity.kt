@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.example.i18n.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -38,7 +38,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import com.example.i18n.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -83,7 +83,7 @@ private val OVERLAYS = setOf(
     "hub", "reciters", "hifzplan", "salah", "qiyam", "appointments",
     "studio", "ramadan", "zakat", "arqibla",
     "umrah", "kids", "search", "home", "hisn",
-    "sky", "routines", "stories", "hajj", "teacher", "privacy"
+    "sky", "routines", "stories", "hajj", "teacher", "language", "privacy"
 )
 
 private val OVERLAY_TITLES = mapOf(
@@ -126,7 +126,7 @@ private val OVERLAY_TITLES = mapOf(
     "privacy" to "الخصوصية والمصادر",
     "stories" to "قصص القرآن",
     "hajj" to "رفيق الحج",
-    "teacher" to "معلّمي"
+    "teacher" to "معلّمي", "language" to "اللغة"
 )
 
 enum class NoorDestination(val label: String, val title: String, val icon: ImageVector, val tag: String) {
@@ -142,6 +142,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.example.util.CrashLog.install(this)
         configureAppCheck(this, intent)
+        com.example.i18n.Tongue.load(this)
+        com.example.i18n.Meanings.load(this)
         enableEdgeToEdge()
         // A rotation re-creates the activity with the same intent: don't start or stop the recitation again.
         launchState.value = launchFrom(intent).let { if (savedInstanceState != null) it.copy(play = null) else it }
@@ -347,14 +349,14 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
 
     LaunchedEffect(banner) {
         val message = banner ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
+        snackbarHostState.showSnackbar(com.example.i18n.say(message))
         viewModel.clearBannerMessage()
     }
     val libraryMessage by library.message.collectAsState()
     LaunchedEffect(libraryMessage) {
         val message = libraryMessage ?: return@LaunchedEffect
         library.consumeMessage()
-        snackbarHostState.showSnackbar(message)
+        snackbarHostState.showSnackbar(com.example.i18n.say(message))
     }
     val stream by library.stream.collectAsState()
 
@@ -363,7 +365,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
         val np = nowPlaying ?: return@LaunchedEffect
         if (viewModel.verse(np.surah, np.ayah)?.sajda == true) {
             com.example.deep.Haptics.play(context, com.example.deep.Haptics.Kind.SAJDAH)
-            snackbarHostState.showSnackbar("۩ موضع سجدة تلاوة")
+            snackbarHostState.showSnackbar(com.example.i18n.say("۩ موضع سجدة تلاوة"))
         }
     }
 
@@ -558,6 +560,7 @@ fun NoorMainShell(viewModel: NoorMainViewModel, launch: LaunchRequest = LaunchRe
                 NoorDestination.TODAY.name -> com.example.ui.daily.TodayScreen(viewModel, onOpen = ::go)
                 "hub" -> com.example.ui.daily.HubScreen(khushu, onOpen = { if (it == "hisn") viewModel.openHisn(null); go(it) })
                 "hifzplan" -> com.example.ui.daily.HifzPlanScreen(viewModel, deep, onOpen = ::go)
+                "language" -> com.example.ui.daily.LanguageScreen(viewModel)
                 "teacher" -> com.example.ui.teacher.TeacherScreen(viewModel, deep, onOpen = ::go)
                 "salah" -> com.example.ui.daily.SalahScreen(viewModel)
                 "qiyam" -> com.example.ui.daily.QiyamScreen(viewModel, onOpen = ::go)
